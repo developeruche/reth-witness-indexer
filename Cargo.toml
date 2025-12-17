@@ -1,0 +1,37 @@
+[package]
+name = "reth-witness-indexer"
+version = "0.1.0"
+edition = "2024"
+exclude = [".github/"]
+
+[dependencies]
+
+# alloy
+alloy-consensus = { version = "1.1", default-features = false }
+alloy-eips = { version = "1.1", default-features = false }
+alloy-primitives = { version = "1.4", default-features = false }
+alloy-provider = { version = "1.1", default-features = false, features = ["ipc"] }
+alloy-rpc-types-debug = { version = "1.1", default-features = false }
+
+# reth
+reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-exex = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-node-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+
+# misc
+async-trait = "0.1"
+bincode = { version = "2.0", default-features = false, features = ["alloc", "serde"] }
+eyre = "0.6"
+futures-util = "0.3"
+jsonrpsee = { version = "0.26", features = ["server", "macros"] }
+rocksdb = { version = "0.24", optional = true }
+serde = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.0", default-features = false }
+
+[features]
+default = ["db-rocksdb"]
+
+# db
+db-mem = []
+db-rocksdb = ["rocksdb"]
