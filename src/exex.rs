@@ -132,7 +132,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                     .ctx
                     .components
                     .provider()
-                    .state_by_block_hash(block.hash())?;
+                    .state_by_block_hash(block.parent_hash())?;
                 let db = StateProviderDatabase::new(&state_provider);
                 let executor = self.ctx.components.evm_config().executor(db);
                 let mut witness_record = ExecutionWitnessRecord::default();
