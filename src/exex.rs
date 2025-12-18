@@ -1,13 +1,17 @@
-use std::{path::Path, sync::Arc};
+use std::sync::Arc;
 
 use alloy_consensus::BlockHeader;
-use alloy_eips::{BlockNumHash, BlockNumberOrTag};
+use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
-use alloy_provider::{IpcConnect, Network, Provider, ProviderBuilder, RootProvider};
+use alloy_rlp::Encodable;
+use alloy_rpc_types_debug::ExecutionWitness;
 use futures_util::TryStreamExt;
+use reth_evm::execute::Executor;
 use reth_execution_types::Chain;
 use reth_exex::{ExExContext, ExExEvent};
-use reth_node_api::{FullNodeComponents, NodeTypes};
+use reth_node_api::{ConfigureEvm, FullNodeComponents, NodeTypes};
+use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
+use reth_storage_api::{HeaderProvider, StateProviderFactory};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::db::Database;
@@ -35,29 +39,18 @@ impl Pruner {
     }
 }
 
-pub struct WitnessIndexer<Node: FullNodeComponents, N: Network> {
+pub struct WitnessIndexer<Node: FullNodeComponents> {
     ctx: ExExContext<Node>,
     db: Arc<dyn Database>,
-    ipc_provider: RootProvider<N>,
     chain_tip: BlockNumHash,
     pruner: Option<Pruner>,
 }
 
-impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
-    pub async fn new<P: AsRef<Path>>(
-        ctx: ExExContext<Node>,
-        db: Arc<dyn Database>,
-        ipc_path: P,
-    ) -> eyre::Result<Self> {
-        let ipc_connect = IpcConnect::new(ipc_path.as_ref().to_path_buf());
-        let ipc_provider = ProviderBuilder::<_, _, N>::default()
-            .connect_ipc(ipc_connect)
-            .await?;
-
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
+    pub async fn new(ctx: ExExContext<Node>, db: Arc<dyn Database>) -> eyre::Result<Self> {
         Ok(Self {
             ctx,
             db,
-            ipc_provider,
             chain_tip: BlockNumHash::default(),
             pruner: None,
         })
@@ -72,7 +65,7 @@ impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
     }
 }
 
-impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     pub async fn run(mut self) -> eyre::Result<()> {
         let db = self.db.clone();
         let pruner_handle = self.pruner.take().map(|pruner| pruner.spawn(db));
@@ -134,13 +127,49 @@ impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
         for block in chain.blocks_iter() {
-            let witness = self
-                .ipc_provider
-                .raw_request(
-                    "debug_executionWitness".into(),
-                    (BlockNumberOrTag::Number(block.number()),),
-                )
-                .await?;
+            let witness = {
+                let state_provider = self
+                    .ctx
+                    .components
+                    .provider()
+                    .state_by_block_hash(block.hash())?;
+                let db = StateProviderDatabase::new(&state_provider);
+                let executor = self.ctx.components.evm_config().executor(db);
+                let mut witness_record = ExecutionWitnessRecord::default();
+                executor.execute_with_state_closure(block, |state: &State<_>| {
+                    witness_record.record_executed_state(state);
+                })?;
+                let ExecutionWitnessRecord {
+                    hashed_state,
+                    codes,
+                    keys,
+                    lowest_block_number,
+                } = witness_record;
+                let smallest = match lowest_block_number {
+                    Some(smallest) => smallest,
+                    None => block.number().saturating_sub(1),
+                };
+                let range = smallest..block.number();
+                let headers = self
+                    .ctx
+                    .components
+                    .provider()
+                    .headers_range(range)?
+                    .into_iter()
+                    .map(|header| {
+                        let mut serialized_header = Vec::new();
+                        header.encode(&mut serialized_header);
+                        serialized_header.into()
+                    })
+                    .collect();
+                let state = state_provider.witness(Default::default(), hashed_state)?;
+                ExecutionWitness {
+                    state,
+                    codes,
+                    keys,
+                    headers,
+                }
+            };
 
             self.db.insert(block.num_hash(), witness).await?;
         }
