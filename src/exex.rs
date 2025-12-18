@@ -79,9 +79,9 @@ impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
 
         let notifications_handle: JoinHandle<eyre::Result<()>> = tokio::spawn(async move {
             while let Some(notification) = self.ctx.notifications.try_next().await? {
-                // Here we have the `old` chain that we have reverted to.
+                // Here we have the `old` chain that was reverted.
                 if let Some(reverted_chain) = notification.reverted_chain() {
-                    self.handle_revert(reverted_chain.tip().num_hash()).await?;
+                    self.handle_revert(&reverted_chain).await?;
                 }
 
                 // Here we have the `new` chain that has been committed.
@@ -111,10 +111,20 @@ impl<Node: FullNodeComponents, N: Network> WitnessIndexer<Node, N> {
         Ok(())
     }
 
-    async fn handle_revert(&mut self, old_tip: BlockNumHash) -> eyre::Result<()> {
-        let range = old_tip.number..=self.chain_tip.number;
-        self.db.delete_range(range).await?;
-        self.chain_tip = old_tip;
+    async fn handle_revert(
+        &mut self,
+        chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
+    ) -> eyre::Result<()> {
+        self.db.delete_range(chain.range()).await?;
+
+        let first_reverted = chain
+            .headers()
+            .next()
+            .expect("Chain should have at least one block");
+        self.chain_tip = BlockNumHash {
+            number: first_reverted.number().saturating_sub(1),
+            hash: first_reverted.parent_hash(),
+        };
 
         Ok(())
     }
