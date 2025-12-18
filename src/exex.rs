@@ -9,7 +9,8 @@ use futures_util::TryStreamExt;
 use reth_evm::execute::Executor;
 use reth_execution_types::Chain;
 use reth_exex::{ExExContext, ExExEvent};
-use reth_node_api::{ConfigureEvm, FullNodeComponents, NodeTypes};
+use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes};
+use reth_node_core::primitives::RecoveredBlock;
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
 use tokio::{sync::mpsc, task::JoinHandle};
@@ -127,54 +128,73 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
         for block in chain.blocks_iter() {
-            let witness = {
-                let state_provider = self
-                    .ctx
-                    .components
-                    .provider()
-                    .state_by_block_hash(block.parent_hash())?;
-                let db = StateProviderDatabase::new(&state_provider);
-                let executor = self.ctx.components.evm_config().executor(db);
-                let mut witness_record = ExecutionWitnessRecord::default();
-                executor.execute_with_state_closure(block, |state: &State<_>| {
-                    witness_record.record_executed_state(state);
-                })?;
-                let ExecutionWitnessRecord {
-                    hashed_state,
-                    codes,
-                    keys,
-                    lowest_block_number,
-                } = witness_record;
-                let smallest = match lowest_block_number {
-                    Some(smallest) => smallest,
-                    None => block.number().saturating_sub(1),
-                };
-                let range = smallest..block.number();
-                let headers = self
-                    .ctx
-                    .components
-                    .provider()
-                    .headers_range(range)?
-                    .into_iter()
-                    .map(|header| {
-                        let mut serialized_header = Vec::new();
-                        header.encode(&mut serialized_header);
-                        serialized_header.into()
-                    })
-                    .collect();
-                let state = state_provider.witness(Default::default(), hashed_state)?;
-                ExecutionWitness {
-                    state,
-                    codes,
-                    keys,
-                    headers,
-                }
-            };
-
+            let witness = self.extract_witness(block).await?;
             self.db.insert(block.num_hash(), witness).await?;
         }
         self.chain_tip = chain.tip().num_hash();
 
         Ok(())
+    }
+
+    async fn extract_witness(
+        &self,
+        block: &RecoveredBlock<<<Node::Types as NodeTypes>::Primitives as NodePrimitives>::Block>,
+    ) -> eyre::Result<ExecutionWitness> {
+        // Get the state at the block's parent.
+        let state_provider = self
+            .ctx
+            .components
+            .provider()
+            .state_by_block_hash(block.parent_hash())?;
+        let db = StateProviderDatabase::new(&state_provider);
+
+        // Create an executor with the node's config at that state.
+        let executor = self.ctx.components.evm_config().executor(db);
+
+        // Execute the current block and record state changes.
+        let mut witness_record = ExecutionWitnessRecord::default();
+        executor.execute_with_state_closure(block, |state: &State<_>| {
+            witness_record.record_executed_state(state);
+        })?;
+        let ExecutionWitnessRecord {
+            hashed_state,
+            codes,
+            keys,
+            lowest_block_number,
+        } = witness_record;
+        let state = state_provider.witness(Default::default(), hashed_state)?;
+
+        // If EIP-2935 is enabled the historical block hashes are already served from state.
+        //
+        // If not enabled, we fetch only from the smallest block accessed during block execution.
+        //
+        // [EIP-2935]: https://eips.ethereum.org/EIPS/eip-2935.
+        let headers = if cfg!(feature = "eip-2935") {
+            Default::default()
+        } else {
+            let smallest = match lowest_block_number {
+                Some(smallest) => smallest,
+                None => block.number().saturating_sub(1),
+            };
+            let range = smallest..block.number();
+            self.ctx
+                .components
+                .provider()
+                .headers_range(range)?
+                .into_iter()
+                .map(|header| {
+                    let mut serialized_header = Vec::new();
+                    header.encode(&mut serialized_header);
+                    serialized_header.into()
+                })
+                .collect()
+        };
+
+        Ok(ExecutionWitness {
+            state,
+            codes,
+            keys,
+            headers,
+        })
     }
 }
