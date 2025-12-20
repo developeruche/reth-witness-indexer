@@ -28,7 +28,7 @@ pub enum DatabaseError {
 }
 
 #[async_trait::async_trait]
-pub trait Database: Sync + Send {
+pub trait Database: Sync + Send + 'static {
     async fn insert(
         &self,
         num_hash: BlockNumHash,

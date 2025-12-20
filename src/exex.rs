@@ -13,7 +13,7 @@ use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes}
 use reth_node_core::primitives::RecoveredBlock;
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::sync::mpsc;
 
 use crate::db::Database;
 
@@ -27,28 +27,26 @@ pub struct Pruner {
 }
 
 impl Pruner {
-    pub fn spawn(self, _db: Arc<dyn Database>) -> JoinHandle<eyre::Result<()>> {
+    pub async fn run<Db>(self, _db: Arc<Db>) -> eyre::Result<()> {
         let PruningPolicy::Channel(mut rx) = self.policy;
 
-        tokio::spawn(async move {
-            while let Some(block_number) = rx.recv().await {
-                println!("received block={block_number}");
-            }
+        while let Some(block_number) = rx.recv().await {
+            println!("received block={block_number}");
+        }
 
-            Ok(())
-        })
+        Ok(())
     }
 }
 
-pub struct WitnessIndexer<Node: FullNodeComponents> {
+pub struct WitnessIndexer<Node: FullNodeComponents, Db> {
     ctx: ExExContext<Node>,
-    db: Arc<dyn Database>,
+    db: Arc<Db>,
     chain_tip: BlockNumHash,
     pruner: Option<Pruner>,
 }
 
-impl<Node: FullNodeComponents> WitnessIndexer<Node> {
-    pub async fn new(ctx: ExExContext<Node>, db: Arc<dyn Database>) -> eyre::Result<Self> {
+impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
+    pub async fn new(ctx: ExExContext<Node>, db: Arc<Db>) -> eyre::Result<Self> {
         Ok(Self {
             ctx,
             db,
@@ -66,41 +64,36 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     }
 }
 
-impl<Node: FullNodeComponents> WitnessIndexer<Node> {
+impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
     pub async fn run(mut self) -> eyre::Result<()> {
-        let db = self.db.clone();
-        let pruner_handle = self.pruner.take().map(|pruner| pruner.spawn(db));
+        if let Some(pruner) = self.pruner.take() {
+            let db = Arc::clone(&self.db);
 
-        let notifications_handle: JoinHandle<eyre::Result<()>> = tokio::spawn(async move {
-            while let Some(notification) = self.ctx.notifications.try_next().await? {
-                // Here we have the `old` chain that was reverted.
-                if let Some(reverted_chain) = notification.reverted_chain() {
-                    self.handle_revert(&reverted_chain).await?;
-                }
+            self.ctx
+                .components
+                .task_executor()
+                .spawn(Box::pin(async move {
+                    if let Err(e) = pruner.run(db).await {
+                        println!("pruner err={e}");
+                    }
+                }));
+        }
 
-                // Here we have the `new` chain that has been committed.
-                if let Some(committed_chain) = notification.committed_chain() {
-                    self.handle_commit(&committed_chain).await?;
-
-                    self.ctx
-                        .events
-                        .send(ExExEvent::FinishedHeight(committed_chain.tip().num_hash()))?;
-                }
+        while let Some(notification) = self.ctx.notifications.try_next().await? {
+            // Here we have the `old` chain that was reverted.
+            if let Some(reverted_chain) = notification.reverted_chain() {
+                self.handle_revert(&reverted_chain).await?;
             }
 
-            Ok(())
-        });
+            // Here we have the `new` chain that has been committed.
+            if let Some(committed_chain) = notification.committed_chain() {
+                self.handle_commit(&committed_chain).await?;
 
-        let _ = tokio::try_join!(
-            async {
-                if let Some(handle) = pruner_handle {
-                    handle.await
-                } else {
-                    Ok(Ok(()))
-                }
-            },
-            notifications_handle
-        )?;
+                self.ctx
+                    .events
+                    .send(ExExEvent::FinishedHeight(committed_chain.tip().num_hash()))?;
+            }
+        }
 
         Ok(())
     }
@@ -169,9 +162,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         // If not enabled, we fetch only from the smallest block accessed during block execution.
         //
         // [EIP-2935]: https://eips.ethereum.org/EIPS/eip-2935.
-        let headers = if cfg!(feature = "eip-2935") {
-            Default::default()
-        } else {
+        let headers = if cfg!(feature = "with-headers") {
             let smallest = match lowest_block_number {
                 Some(smallest) => smallest,
                 None => block.number().saturating_sub(1),
@@ -188,6 +179,8 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                     serialized_header.into()
                 })
                 .collect()
+        } else {
+            Default::default()
         };
 
         Ok(ExecutionWitness {

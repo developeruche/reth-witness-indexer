@@ -19,18 +19,18 @@ pub trait IndexedWitnessRpcApi {
     async fn indexed_witness_by_block_hash(&self, hash: BlockHash) -> RpcResult<ExecutionWitness>;
 }
 
-pub struct WitnessServiceRpc {
-    db: Arc<dyn Database>,
+pub struct WitnessServiceRpc<Db: Database> {
+    db: Arc<Db>,
 }
 
-impl WitnessServiceRpc {
-    pub const fn new(db: Arc<dyn Database>) -> Self {
+impl<Db: Database> WitnessServiceRpc<Db> {
+    pub const fn new(db: Arc<Db>) -> Self {
         Self { db }
     }
 }
 
 #[async_trait::async_trait]
-impl IndexedWitnessRpcApiServer for WitnessServiceRpc {
+impl<Db: Database> IndexedWitnessRpcApiServer for WitnessServiceRpc<Db> {
     async fn indexed_witness(&self, block: BlockNumberOrTag) -> RpcResult<ExecutionWitness> {
         let number = if let BlockNumberOrTag::Number(number) = block {
             number

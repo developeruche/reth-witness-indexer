@@ -34,11 +34,11 @@ thiserror = "2.0"
 tokio = { version = "1.0", default-features = false }
 
 [features]
-default = ["db-rocksdb", "eip-2935"]
+default = ["db-rocksdb", "with-headers"]
 
 # db
 db-mem = []
 db-rocksdb = ["rocksdb"]
 
-# eips
-eip-2935 = []
+# witness
+with-headers = []
