@@ -1,8 +1,4 @@
-use std::{
-    collections::HashMap,
-    ops::RangeInclusive,
-    sync::{Arc, Mutex},
-};
+use std::{collections::HashMap, ops::RangeInclusive, sync::Mutex};
 
 use alloy_eips::BlockNumHash;
 use alloy_primitives::{BlockHash, BlockNumber};
@@ -11,8 +7,9 @@ use alloy_rpc_types_debug::ExecutionWitness;
 use super::{Database, DatabaseError};
 
 pub struct Db {
-    primary: Arc<Mutex<HashMap<BlockHash, ExecutionWitness>>>,
-    reverse: Arc<Mutex<HashMap<BlockNumber, BlockHash>>>,
+    latest_block: Mutex<BlockNumHash>,
+    primary: Mutex<HashMap<BlockHash, ExecutionWitness>>,
+    reverse: Mutex<HashMap<BlockNumber, BlockHash>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -29,15 +26,36 @@ impl<T> From<std::sync::PoisonError<T>> for DatabaseError {
 
 impl Db {
     pub fn new() -> Result<Self, DatabaseError> {
-        let primary = Arc::new(Mutex::new(HashMap::new()));
-        let reverse = Arc::new(Mutex::new(HashMap::new()));
-        let db = Self { primary, reverse };
+        let primary = Mutex::new(HashMap::new());
+        let reverse = Mutex::new(HashMap::new());
+        let db = Self {
+            latest_block: Default::default(),
+            primary,
+            reverse,
+        };
+
         Ok(db)
     }
 }
 
 #[async_trait::async_trait]
 impl Database for Db {
+    async fn update_latest_block(&self, latest_block: BlockNumHash) -> Result<(), DatabaseError> {
+        let mut guard = self.latest_block.lock()?;
+        guard.number = latest_block.number;
+        guard.hash = latest_block.hash;
+
+        Ok(())
+    }
+
+    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError> {
+        let guard = self.latest_block.lock()?;
+        Ok(BlockNumHash {
+            number: guard.number,
+            hash: guard.hash,
+        })
+    }
+
     async fn insert(
         &self,
         num_hash: BlockNumHash,

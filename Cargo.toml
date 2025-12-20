@@ -24,10 +24,10 @@ reth-storage-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3"
 
 # misc
 async-trait = "0.1"
-bincode = { version = "2.0", default-features = false, features = ["alloc", "serde"] }
 eyre = "0.6"
 futures-util = "0.3"
 jsonrpsee = { version = "0.26", features = ["server", "macros"] }
+postcard = { version = "1.1", default-features = false, features = ["alloc"], optional = true }
 rocksdb = { version = "0.24", optional = true }
 serde = "1.0"
 thiserror = "2.0"
@@ -38,7 +38,7 @@ default = ["db-rocksdb", "with-headers"]
 
 # db
 db-mem = []
-db-rocksdb = ["rocksdb"]
+db-rocksdb = ["rocksdb", "postcard"]
 
 # witness
 with-headers = []

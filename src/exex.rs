@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use alloy_consensus::BlockHeader;
 use alloy_eips::BlockNumHash;
@@ -18,20 +18,26 @@ use tokio::sync::mpsc;
 use crate::db::Database;
 
 pub enum PruningPolicy {
-    Channel(mpsc::Receiver<BlockNumber>),
+    EventDriven { rx: mpsc::Receiver<BlockNumber> },
+    Periodic { interval: Duration, n_recent: usize },
 }
 
 pub struct Pruner {
-    block_number: BlockNumber,
+    oldest: BlockNumber,
     policy: PruningPolicy,
 }
 
 impl Pruner {
     pub async fn run<Db>(self, _db: Arc<Db>) -> eyre::Result<()> {
-        let PruningPolicy::Channel(mut rx) = self.policy;
-
-        while let Some(block_number) = rx.recv().await {
-            println!("received block={block_number}");
+        match self.policy {
+            PruningPolicy::EventDriven { mut rx } => {
+                while let Some(block_number) = rx.recv().await {
+                    println!("received block={block_number}");
+                }
+            }
+            PruningPolicy::Periodic { interval, n_recent } => loop {
+                tokio::time::sleep(interval).await;
+            },
         }
 
         Ok(())
@@ -55,10 +61,18 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
         })
     }
 
-    pub fn with_pruner(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
+    pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
         self.pruner = Some(Pruner {
-            block_number: BlockNumber::default(),
-            policy: PruningPolicy::Channel(rx),
+            oldest: BlockNumber::default(),
+            policy: PruningPolicy::EventDriven { rx },
+        });
+        self
+    }
+
+    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: usize) -> Self {
+        self.pruner = Some(Pruner {
+            oldest: BlockNumber::default(),
+            policy: PruningPolicy::Periodic { interval, n_recent },
         });
         self
     }
@@ -66,6 +80,13 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
 
 impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
     pub async fn run(mut self) -> eyre::Result<()> {
+        let latest_block = self.db.get_latest_block().await?;
+        if latest_block.ne(&BlockNumHash::default()) {
+            self.ctx
+                .events
+                .send(ExExEvent::FinishedHeight(latest_block))?;
+        }
+
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 

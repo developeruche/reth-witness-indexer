@@ -1,15 +1,16 @@
 use std::{ops::RangeInclusive, path::PathBuf};
 
 use alloy_eips::BlockNumHash;
-use alloy_primitives::{BlockHash, BlockNumber};
+use alloy_primitives::{BlockHash, BlockNumber, b256};
 use alloy_rpc_types_debug::ExecutionWitness;
 
-use super::{
-    Database, DatabaseError,
-    helpers::{deserialize, serialize},
-};
+use super::{Database, DatabaseError};
 
 const DEFAULT_DB_PATH: &str = "./rocksdb";
+
+/// SHA256("KEY_LATEST_BLOCK")
+const KEY_LATEST_BLOCK: [u8; 32] =
+    b256!("05cfde73475d42df95ab427dfa74d4ee41a3c1846d57cb7618f0bad5b7aae03f").0;
 
 pub struct Db {
     inner: rocksdb::DB,
@@ -44,15 +45,40 @@ impl Db {
 
 #[async_trait::async_trait]
 impl Database for Db {
+    async fn update_latest_block(&self, latest_block: BlockNumHash) -> Result<(), DatabaseError> {
+        let value = {
+            let mut value = Vec::with_capacity(40);
+            value.extend_from_slice(latest_block.number.to_be_bytes().as_ref());
+            value.extend_from_slice(latest_block.hash.as_slice());
+            value
+        };
+        self.inner.put(KEY_LATEST_BLOCK, value)?;
+
+        Ok(())
+    }
+
+    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError> {
+        Ok(self
+            .inner
+            .get(KEY_LATEST_BLOCK)?
+            .map(|bytes| {
+                let number =
+                    BlockNumber::from_be_bytes(bytes[0..8].try_into().expect("BlockNumber is u64"));
+                let hash = BlockHash::from_slice(bytes[8..].as_ref());
+                BlockNumHash { number, hash }
+            })
+            .unwrap_or_default())
+    }
+
     async fn insert(
         &self,
         num_hash: BlockNumHash,
         witness: ExecutionWitness,
     ) -> Result<(), DatabaseError> {
-        let primary_key = serialize(num_hash.hash)?;
-        let reverse_key = serialize(num_hash.number)?;
-        let value = serialize(witness)?;
-        self.inner.put(reverse_key, primary_key.as_slice())?;
+        let primary_key = num_hash.hash.as_slice();
+        let reverse_key = num_hash.number.to_be_bytes();
+        let value = postcard::to_allocvec(&witness)?;
+        self.inner.put(reverse_key, primary_key)?;
         self.inner.put(primary_key, value)?;
 
         Ok(())
@@ -62,7 +88,7 @@ impl Database for Db {
         &self,
         number: BlockNumber,
     ) -> Result<Option<ExecutionWitness>, DatabaseError> {
-        let reverse_key = serialize(number)?;
+        let reverse_key = number.to_be_bytes();
 
         let witness = self
             .inner
@@ -70,7 +96,7 @@ impl Database for Db {
             .map(|primary_key| self.inner.get(primary_key))
             .transpose()?
             .flatten()
-            .map(deserialize)
+            .map(|bytes| postcard::from_bytes(bytes.as_ref()))
             .transpose()?;
 
         Ok(witness)
@@ -80,16 +106,18 @@ impl Database for Db {
         &self,
         hash: BlockHash,
     ) -> Result<Option<ExecutionWitness>, DatabaseError> {
-        let primary_key = serialize(hash)?;
+        let primary_key = hash.as_slice();
         let value = self.inner.get(primary_key)?;
-        let witness = value.map(deserialize).transpose()?;
+        let witness = value
+            .map(|bytes| postcard::from_bytes(bytes.as_ref()))
+            .transpose()?;
 
         Ok(witness)
     }
 
     async fn delete(&self, number: BlockNumber) -> Result<(), DatabaseError> {
-        let reverse_key = serialize(number)?;
-        if let Some(primary_key) = self.inner.get(reverse_key.as_slice())? {
+        let reverse_key = number.to_be_bytes();
+        if let Some(primary_key) = self.inner.get(reverse_key)? {
             self.inner.delete(reverse_key)?;
             self.inner.delete(primary_key)?;
         }
@@ -101,8 +129,8 @@ impl Database for Db {
         let mut batch = rocksdb::WriteBatch::default();
 
         for number in range {
-            let reverse_key = serialize(number)?;
-            batch.delete(reverse_key.as_slice());
+            let reverse_key = number.to_be_bytes();
+            batch.delete(reverse_key);
             if let Some(primary_key) = self.inner.get(reverse_key)? {
                 batch.delete(primary_key);
             }

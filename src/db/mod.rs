@@ -19,16 +19,20 @@ pub enum DatabaseError {
     #[cfg(feature = "db-rocksdb")]
     #[error(transparent)]
     RocksDb(#[from] rocksdb::Error),
+    #[cfg(feature = "db-rocksdb")]
+    #[error(transparent)]
+    Postcard(#[from] postcard::Error),
     #[cfg(feature = "db-mem")]
     #[error(transparent)]
     InMemDb(#[from] db_mem::Error),
-    #[cfg(not(feature = "db-mem"))]
-    #[error("error encountered during bincode encoding/decoding: {0}")]
-    Bincode(helpers::BincodeError),
 }
 
 #[async_trait::async_trait]
 pub trait Database: Sync + Send + 'static {
+    async fn update_latest_block(&self, num_hash: BlockNumHash) -> Result<(), DatabaseError>;
+
+    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError>;
+
     async fn insert(
         &self,
         num_hash: BlockNumHash,
@@ -46,41 +50,4 @@ pub trait Database: Sync + Send + 'static {
     async fn delete(&self, number: BlockNumber) -> Result<(), DatabaseError>;
 
     async fn delete_range(&self, range: RangeInclusive<BlockNumber>) -> Result<(), DatabaseError>;
-}
-
-#[cfg(not(feature = "db-mem"))]
-mod helpers {
-    #[derive(Debug, thiserror::Error)]
-    pub enum BincodeError {
-        #[error(transparent)]
-        EncodeError(#[from] bincode::error::EncodeError),
-        #[error(transparent)]
-        DecodeError(#[from] bincode::error::DecodeError),
-    }
-
-    impl From<bincode::error::EncodeError> for super::DatabaseError {
-        fn from(value: bincode::error::EncodeError) -> Self {
-            Self::Bincode(BincodeError::EncodeError(value))
-        }
-    }
-
-    impl From<bincode::error::DecodeError> for super::DatabaseError {
-        fn from(value: bincode::error::DecodeError) -> Self {
-            Self::Bincode(BincodeError::DecodeError(value))
-        }
-    }
-
-    pub fn serialize<T: serde::Serialize>(
-        value: T,
-    ) -> Result<Vec<u8>, bincode::error::EncodeError> {
-        bincode::serde::encode_to_vec(value, bincode::config::standard())
-    }
-
-    pub fn deserialize<T: serde::de::DeserializeOwned>(
-        slice: impl AsRef<[u8]>,
-    ) -> Result<T, bincode::error::DecodeError> {
-        let (value, _) =
-            bincode::serde::decode_from_slice(slice.as_ref(), bincode::config::standard())?;
-        Ok(value)
-    }
 }
