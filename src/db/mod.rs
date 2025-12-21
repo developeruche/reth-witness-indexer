@@ -33,6 +33,10 @@ pub trait Database: Sync + Send + 'static {
 
     async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError>;
 
+    async fn update_oldest_block(&self, number: BlockNumber) -> Result<(), DatabaseError>;
+
+    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError>;
+
     async fn insert(
         &self,
         num_hash: BlockNumHash,

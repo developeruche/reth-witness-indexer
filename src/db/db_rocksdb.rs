@@ -12,6 +12,10 @@ const DEFAULT_DB_PATH: &str = "./rocksdb";
 const KEY_LATEST_BLOCK: [u8; 32] =
     b256!("05cfde73475d42df95ab427dfa74d4ee41a3c1846d57cb7618f0bad5b7aae03f").0;
 
+/// SHA256("KEY_OLDEST_BLOCK")
+const KEY_OLDEST_BLOCK: [u8; 32] =
+    b256!("0d480c8255b4fa8cfbe9cf874b8c8e0c5d47913c62f69c7b7226b71c746f42ff").0;
+
 pub struct Db {
     inner: rocksdb::DB,
 }
@@ -62,10 +66,30 @@ impl Database for Db {
             .inner
             .get(KEY_LATEST_BLOCK)?
             .map(|bytes| {
-                let number =
-                    BlockNumber::from_be_bytes(bytes[0..8].try_into().expect("BlockNumber is u64"));
+                let number = BlockNumber::from_be_bytes(
+                    bytes[0..8]
+                        .try_into()
+                        .expect("BlockNumber is u64, i.e. 8 bytes"),
+                );
                 let hash = BlockHash::from_slice(bytes[8..].as_ref());
                 BlockNumHash { number, hash }
+            })
+            .unwrap_or_default())
+    }
+
+    async fn update_oldest_block(&self, oldest_block: BlockNumber) -> Result<(), DatabaseError> {
+        self.inner
+            .put(KEY_OLDEST_BLOCK, oldest_block.to_be_bytes())?;
+
+        Ok(())
+    }
+
+    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError> {
+        Ok(self
+            .inner
+            .get(KEY_OLDEST_BLOCK)?
+            .map(|bytes| {
+                u64::from_be_bytes(bytes.try_into().expect("BlockNumber is u64, i.e. 8 bytes"))
             })
             .unwrap_or_default())
     }

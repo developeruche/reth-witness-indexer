@@ -19,7 +19,7 @@ use crate::db::Database;
 
 pub enum PruningPolicy {
     EventDriven { rx: mpsc::Receiver<BlockNumber> },
-    Periodic { interval: Duration, n_recent: usize },
+    Periodic { interval: Duration, n_recent: u64 },
 }
 
 pub struct Pruner {
@@ -28,14 +28,21 @@ pub struct Pruner {
 }
 
 impl Pruner {
-    pub async fn run<Db>(self, _db: Arc<Db>) -> eyre::Result<()> {
+    pub async fn run<Db: Database>(mut self, db: Arc<Db>, oldest: BlockNumber) -> eyre::Result<()> {
+        self.oldest = oldest;
+
         match self.policy {
             PruningPolicy::EventDriven { mut rx } => {
                 while let Some(block_number) = rx.recv().await {
-                    println!("received block={block_number}");
+                    let range = self.oldest..=block_number;
+                    db.delete_range(range).await?;
+                    self.oldest = block_number.saturating_add(1);
                 }
             }
             PruningPolicy::Periodic { interval, n_recent } => loop {
+                let range = self.oldest..=self.oldest.saturating_add(n_recent);
+                db.delete_range(range).await?;
+                self.oldest = self.oldest.saturating_add(n_recent).saturating_add(1);
                 tokio::time::sleep(interval).await;
             },
         }
@@ -69,7 +76,7 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
         self
     }
 
-    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: usize) -> Self {
+    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
         self.pruner = Some(Pruner {
             oldest: BlockNumber::default(),
             policy: PruningPolicy::Periodic { interval, n_recent },
@@ -82,6 +89,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
     pub async fn run(mut self) -> eyre::Result<()> {
         let latest_block = self.db.get_latest_block().await?;
         if latest_block.ne(&BlockNumHash::default()) {
+            self.chain_tip = latest_block;
             self.ctx
                 .events
                 .send(ExExEvent::FinishedHeight(latest_block))?;
@@ -90,14 +98,13 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 
-            self.ctx
-                .components
-                .task_executor()
-                .spawn(Box::pin(async move {
-                    if let Err(e) = pruner.run(db).await {
-                        println!("pruner err={e}");
-                    }
-                }));
+            let oldest_block = db.get_oldest_block().await?;
+
+            self.ctx.components.task_executor().spawn(async move {
+                if let Err(e) = pruner.run(db, oldest_block).await {
+                    println!("pruner err={e}");
+                }
+            });
         }
 
         while let Some(notification) = self.ctx.notifications.try_next().await? {

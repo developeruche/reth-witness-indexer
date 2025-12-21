@@ -56,6 +56,14 @@ impl Database for Db {
         })
     }
 
+    async fn update_oldest_block(&self, _number: BlockNumber) -> Result<(), DatabaseError> {
+        Ok(())
+    }
+
+    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError> {
+        Ok(BlockNumber::default())
+    }
+
     async fn insert(
         &self,
         num_hash: BlockNumHash,
