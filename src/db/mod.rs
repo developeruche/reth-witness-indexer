@@ -4,6 +4,9 @@ use alloy_eips::BlockNumHash;
 use alloy_primitives::{BlockHash, BlockNumber};
 use alloy_rpc_types_debug::ExecutionWitness;
 
+#[cfg(all(feature = "db-mem", feature = "db-rocksdb"))]
+compile_error!("Features 'db-mem' and 'db-rocksdb' are mutually exclusive");
+
 #[cfg(feature = "db-mem")]
 mod db_mem;
 #[cfg(feature = "db-mem")]
@@ -22,9 +25,6 @@ pub enum DatabaseError {
     #[cfg(feature = "db-rocksdb")]
     #[error(transparent)]
     Postcard(#[from] postcard::Error),
-    #[cfg(feature = "db-mem")]
-    #[error(transparent)]
-    InMemDb(#[from] db_mem::Error),
 }
 
 #[async_trait::async_trait]
