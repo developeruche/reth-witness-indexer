@@ -1,3 +1,10 @@
+//! In-memory database implementation for testing and development.
+//!
+//! This implementation stores witnesses in [`HashMap`]s protected by async mutexes.
+//! Data is not persisted and will be lost when the process exits.
+//!
+//! Enable with the `db-mem` feature flag.
+
 use std::{collections::HashMap, ops::RangeInclusive};
 
 use alloy_eips::BlockNumHash;
@@ -7,6 +14,11 @@ use tokio::sync::Mutex;
 
 use super::{Database, DatabaseError};
 
+/// In-memory witness storage.
+///
+/// Uses two maps for indexing:
+/// - `primary`: `BlockHash -> ExecutionWitness`
+/// - `reverse`: `BlockNumber -> BlockHash`
 pub struct Db {
     latest_block: Mutex<BlockNumHash>,
     primary: Mutex<HashMap<BlockHash, ExecutionWitness>>,
@@ -14,6 +26,7 @@ pub struct Db {
 }
 
 impl Db {
+    /// Creates a new empty in-memory database.
     pub fn new() -> Self {
         let primary = Mutex::new(HashMap::new());
         let reverse = Mutex::new(HashMap::new());

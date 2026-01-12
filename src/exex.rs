@@ -1,3 +1,17 @@
+//! Execution Extension (ExEx) for indexing execution witnesses.
+//!
+//! This module provides [`WitnessIndexer`], a reth ExEx that listens to chain state
+//! notifications and extracts execution witnesses for each committed block.
+//!
+//! ## Behavior
+//!
+//! 1. On startup, sends a [`FinishedHeight`](reth_exex::ExExEvent::FinishedHeight) event
+//!    to inform the node of the indexer's current chain tip
+//! 2. Optionally spawns a [`Pruner`] task to remove old witnesses
+//! 3. Processes chain notifications:
+//!    - **Revert**: Deletes witnesses for reverted blocks
+//!    - **Commit**: Extracts and stores witnesses for new blocks
+
 use std::{sync::Arc, time::Duration};
 
 use alloy_consensus::BlockHeader;
@@ -17,16 +31,33 @@ use tokio::sync::mpsc;
 
 use crate::db::Database;
 
+/// Strategy for pruning old witnesses from the database.
 pub enum PruningPolicy {
-    EventDriven { rx: mpsc::Receiver<BlockNumber> },
-    Periodic { interval: Duration, n_recent: u64 },
+    /// Prunes witnesses up to the block number received on the channel.
+    ///
+    /// Useful for zk-rollups where pruning is triggered when state is finalized on L1.
+    EventDriven {
+        /// Channel receiving block numbers to prune up to.
+        rx: mpsc::Receiver<BlockNumber>,
+    },
+    /// Periodically prunes witnesses to retain only the most recent blocks.
+    Periodic {
+        /// How often to run the pruning check.
+        interval: Duration,
+        /// Number of recent blocks to keep.
+        n_recent: u64,
+    },
 }
 
+/// Background task that removes old witnesses according to a [`PruningPolicy`].
 pub struct Pruner {
     policy: PruningPolicy,
 }
 
 impl Pruner {
+    /// Runs the pruner until the policy terminates (e.g., channel closes for [`PruningPolicy::EventDriven`]).
+    ///
+    /// The `oldest` parameter is the oldest block number currently in the database.
     pub async fn run<Db: Database>(self, db: Arc<Db>, mut oldest: BlockNumber) -> eyre::Result<()> {
         match self.policy {
             PruningPolicy::EventDriven { mut rx } => {
@@ -52,6 +83,13 @@ impl Pruner {
     }
 }
 
+/// Execution Extension that indexes execution witnesses for each block.
+///
+/// Listens to chain notifications from the reth node and:
+/// - Removes witnesses when blocks are reverted
+/// - Stores witnesses for newly committed blocks
+///
+/// Use the builder methods to configure optional pruning before calling [`run`](Self::run).
 pub struct WitnessIndexer<Node: FullNodeComponents, Db> {
     ctx: ExExContext<Node>,
     db: Arc<Db>,
@@ -60,6 +98,7 @@ pub struct WitnessIndexer<Node: FullNodeComponents, Db> {
 }
 
 impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
+    /// Creates a new witness indexer with the given ExEx context and database.
     pub async fn new(ctx: ExExContext<Node>, db: Arc<Db>) -> eyre::Result<Self> {
         Ok(Self {
             ctx,
@@ -69,6 +108,9 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
         })
     }
 
+    /// Configures event-driven pruning via the given channel.
+    ///
+    /// See [`PruningPolicy::EventDriven`] for details.
     pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
         self.pruner = Some(Pruner {
             policy: PruningPolicy::EventDriven { rx },
@@ -76,6 +118,9 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
         self
     }
 
+    /// Configures periodic pruning to retain only the `n_recent` most recent blocks.
+    ///
+    /// See [`PruningPolicy::Periodic`] for details.
     pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
         self.pruner = Some(Pruner {
             policy: PruningPolicy::Periodic { interval, n_recent },
@@ -85,6 +130,12 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
 }
 
 impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
+    /// Runs the indexer, processing chain notifications indefinitely.
+    ///
+    /// This method:
+    /// 1. Restores chain tip from database and notifies the node
+    /// 2. Spawns the pruner task if configured
+    /// 3. Enters the main loop processing commit/revert notifications
     pub async fn run(mut self) -> eyre::Result<()> {
         let latest_block = self.db.get_latest_block().await?;
         if latest_block.ne(&BlockNumHash::default()) {
@@ -125,6 +176,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         Ok(())
     }
 
+    /// Handles a chain revert by deleting witnesses for all reverted blocks.
     async fn handle_revert(
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
@@ -143,6 +195,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         Ok(())
     }
 
+    /// Handles a chain commit by extracting and storing witnesses for all new blocks.
     async fn handle_commit(
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
@@ -156,6 +209,10 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         Ok(())
     }
 
+    /// Extracts the execution witness for a block by re-executing it.
+    ///
+    /// This re-executes the block against the parent state to capture all accessed
+    /// state, bytecodes, and storage keys needed for stateless validation.
     async fn extract_witness(
         &self,
         block: &RecoveredBlock<<<Node::Types as NodeTypes>::Primitives as NodePrimitives>::Block>,

@@ -1,3 +1,13 @@
+//! RocksDB-backed persistent storage for execution witnesses.
+//!
+//! This is the default production database implementation. Witnesses are serialized
+//! using [`postcard`] and stored in RocksDB with two key schemes:
+//!
+//! - Primary index: `BlockHash -> ExecutionWitness`
+//! - Reverse index: `BlockNumber -> BlockHash`
+//!
+//! Enable with the `db-rocksdb` feature flag (enabled by default).
+
 use std::{ops::RangeInclusive, path::PathBuf};
 
 use alloy_eips::BlockNumHash;
@@ -6,6 +16,7 @@ use alloy_rpc_types_debug::ExecutionWitness;
 
 use super::{Database, DatabaseError};
 
+/// Default filesystem path for the RocksDB database.
 const DEFAULT_DB_PATH: &str = "./rocksdb";
 
 /// SHA256("KEY_LATEST_BLOCK")
@@ -16,16 +27,19 @@ const KEY_LATEST_BLOCK: [u8; 32] =
 const KEY_OLDEST_BLOCK: [u8; 32] =
     b256!("0d480c8255b4fa8cfbe9cf874b8c8e0c5d47913c62f69c7b7226b71c746f42ff").0;
 
+/// RocksDB-backed witness storage.
 pub struct Db {
     inner: rocksdb::DB,
 }
 
+/// Configuration options for opening a [`Db`].
 pub struct DbOptions {
     inner: rocksdb::Options,
     path: PathBuf,
 }
 
 impl DbOptions {
+    /// Sets the filesystem path for the database.
     pub fn with_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.path = path.into();
         self
@@ -45,11 +59,13 @@ impl Default for DbOptions {
 }
 
 impl Db {
+    /// Opens the database at the default path ([`DEFAULT_DB_PATH`]).
     pub fn new() -> Result<Self, DatabaseError> {
         let opts = DbOptions::default();
         Self::new_with_opts(&opts)
     }
 
+    /// Opens the database with custom options.
     pub fn new_with_opts(opts: &DbOptions) -> Result<Self, DatabaseError> {
         let inner = rocksdb::DB::open(&opts.inner, opts.path.as_path())?;
         let db = Self { inner };
