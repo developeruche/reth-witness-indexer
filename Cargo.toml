@@ -42,3 +42,6 @@ db-rocksdb = ["rocksdb", "postcard"]
 
 # witness
 with-headers = []
+
+[dev-dependencies]
+rand = "0.9"

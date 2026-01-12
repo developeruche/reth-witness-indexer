@@ -81,3 +81,72 @@ pub trait Database: Sync + Send + 'static {
     /// Deletes witnesses for all blocks in the given range (inclusive).
     async fn delete_range(&self, range: RangeInclusive<BlockNumber>) -> Result<(), DatabaseError>;
 }
+
+#[cfg(test)]
+pub(crate) mod test_utils {
+    use std::sync::{Mutex, OnceLock};
+
+    use alloy_primitives::Bytes;
+    use alloy_rpc_types_debug::ExecutionWitness;
+    use eyre::{eyre, Result};
+    use rand::{rngs::StdRng, Rng, SeedableRng};
+
+    /// Global RNG singleton, initialized once from SEED env var or random.
+    static RNG: OnceLock<Mutex<StdRng>> = OnceLock::new();
+
+    /// Returns a reference to the global RNG, initializing it on first call.
+    fn get_rng() -> &'static Mutex<StdRng> {
+        RNG.get_or_init(|| {
+            let seed: u64 = std::env::var("SEED")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_else(rand::random);
+            Mutex::new(StdRng::seed_from_u64(seed))
+        })
+    }
+
+    /// Creates a test witness with randomized values.
+    ///
+    /// Uses a global RNG seeded from `SEED` environment variable for reproducibility.
+    /// If `SEED` is not set, a random seed is used on first call.
+    ///
+    /// - State: 1-64 entries, each 1..=64 bytes
+    /// - Keys: 1-8 entries, each 32 bytes
+    /// - Codes: 1-8 entries, each 32..=128 bytes
+    /// - Headers: empty vector
+    pub fn create_test_witness() -> Result<ExecutionWitness> {
+        let mut rng = get_rng()
+            .lock()
+            .map_err(|e| eyre!("failed to acquire RNG lock: {}", e))?;
+
+        let state: Vec<Bytes> = (0..rng.random_range(1..=64))
+            .map(|_| {
+                let len = rng.random_range(1..=64);
+                let bytes: Vec<u8> = (0..len).map(|_| rng.random()).collect();
+                Bytes::from(bytes)
+            })
+            .collect();
+
+        let keys: Vec<Bytes> = (0..rng.random_range(1..=8))
+            .map(|_| {
+                let bytes: Vec<u8> = (0..32).map(|_| rng.random()).collect();
+                Bytes::from(bytes)
+            })
+            .collect();
+
+        let codes: Vec<Bytes> = (0..rng.random_range(1..=8))
+            .map(|_| {
+                let len = rng.random_range(32..=128);
+                let bytes: Vec<u8> = (0..len).map(|_| rng.random()).collect();
+                Bytes::from(bytes)
+            })
+            .collect();
+
+        Ok(ExecutionWitness {
+            state,
+            codes,
+            keys,
+            headers: vec![],
+        })
+    }
+}
