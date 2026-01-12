@@ -25,10 +25,20 @@ pub struct DbOptions {
     path: PathBuf,
 }
 
+impl DbOptions {
+    pub fn with_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.path = path.into();
+        self
+    }
+}
+
 impl Default for DbOptions {
     fn default() -> Self {
+        let mut inner = rocksdb::Options::default();
+        inner.create_if_missing(true);
+
         Self {
-            inner: rocksdb::Options::default(),
+            inner,
             path: PathBuf::from(DEFAULT_DB_PATH),
         }
     }
@@ -102,8 +112,11 @@ impl Database for Db {
         let primary_key = num_hash.hash.as_slice();
         let reverse_key = num_hash.number.to_be_bytes();
         let value = postcard::to_allocvec(&witness)?;
-        self.inner.put(reverse_key, primary_key)?;
-        self.inner.put(primary_key, value)?;
+
+        let mut batch = rocksdb::WriteBatch::default();
+        batch.put(reverse_key, primary_key);
+        batch.put(primary_key, value);
+        self.inner.write(batch)?;
 
         Ok(())
     }
@@ -141,9 +154,12 @@ impl Database for Db {
 
     async fn delete(&self, number: BlockNumber) -> Result<(), DatabaseError> {
         let reverse_key = number.to_be_bytes();
+
         if let Some(primary_key) = self.inner.get(reverse_key)? {
-            self.inner.delete(reverse_key)?;
-            self.inner.delete(primary_key)?;
+            let mut batch = rocksdb::WriteBatch::default();
+            batch.delete(reverse_key);
+            batch.delete(primary_key);
+            self.inner.write(batch)?;
         }
 
         Ok(())
