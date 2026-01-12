@@ -6,6 +6,8 @@ use jsonrpsee::types::{
 
 use crate::db::DatabaseError;
 
+const WITNESS_NOT_FOUND_CODE: i32 = -32000;
+
 #[derive(Debug)]
 pub enum BlockNumberOrHash {
     Number(BlockNumber),
@@ -27,6 +29,8 @@ pub enum Error {
     Database(#[from] DatabaseError),
     #[error("witness not found for block: {0}")]
     WitnessNotFound(BlockNumberOrHash),
+    #[error("BlockNumberOrTag::Tag variants are not supported, use a specific block number")]
+    TagNotSupported,
 }
 
 impl From<Error> for ErrorObject<'static> {
@@ -36,6 +40,9 @@ impl From<Error> for ErrorObject<'static> {
                 ErrorObject::owned(INTERNAL_ERROR_CODE, value.to_string(), None::<u8>)
             }
             Error::WitnessNotFound(_) => {
+                ErrorObject::owned(WITNESS_NOT_FOUND_CODE, value.to_string(), None::<u8>)
+            }
+            Error::TagNotSupported => {
                 ErrorObject::owned(INVALID_PARAMS_CODE, value.to_string(), None::<u8>)
             }
         }

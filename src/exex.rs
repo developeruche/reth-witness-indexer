@@ -23,27 +23,28 @@ pub enum PruningPolicy {
 }
 
 pub struct Pruner {
-    oldest: BlockNumber,
     policy: PruningPolicy,
 }
 
 impl Pruner {
-    pub async fn run<Db: Database>(mut self, db: Arc<Db>, oldest: BlockNumber) -> eyre::Result<()> {
-        self.oldest = oldest;
-
+    pub async fn run<Db: Database>(self, db: Arc<Db>, mut oldest: BlockNumber) -> eyre::Result<()> {
         match self.policy {
             PruningPolicy::EventDriven { mut rx } => {
                 while let Some(block_number) = rx.recv().await {
-                    let range = self.oldest..=block_number;
-                    db.delete_range(range).await?;
-                    self.oldest = block_number.saturating_add(1);
+                    if oldest <= block_number {
+                        db.delete_range(oldest..=block_number).await?;
+                        oldest = block_number.saturating_add(1);
+                    }
                 }
             }
             PruningPolicy::Periodic { interval, n_recent } => loop {
-                let range = self.oldest..=self.oldest.saturating_add(n_recent);
-                db.delete_range(range).await?;
-                self.oldest = self.oldest.saturating_add(n_recent).saturating_add(1);
                 tokio::time::sleep(interval).await;
+                let latest = db.get_latest_block().await?.number;
+                let prune_up_to = latest.saturating_sub(n_recent);
+                if oldest < prune_up_to {
+                    db.delete_range(oldest..=prune_up_to).await?;
+                    oldest = prune_up_to.saturating_add(1);
+                }
             },
         }
 
@@ -70,7 +71,6 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
 
     pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
         self.pruner = Some(Pruner {
-            oldest: BlockNumber::default(),
             policy: PruningPolicy::EventDriven { rx },
         });
         self
@@ -78,7 +78,6 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
 
     pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
         self.pruner = Some(Pruner {
-            oldest: BlockNumber::default(),
             policy: PruningPolicy::Periodic { interval, n_recent },
         });
         self

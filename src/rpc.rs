@@ -32,10 +32,8 @@ impl<Db: Database> WitnessServiceRpc<Db> {
 #[async_trait::async_trait]
 impl<Db: Database> IndexedWitnessRpcApiServer for WitnessServiceRpc<Db> {
     async fn indexed_witness(&self, block: BlockNumberOrTag) -> RpcResult<ExecutionWitness> {
-        let number = if let BlockNumberOrTag::Number(number) = block {
-            number
-        } else {
-            panic!("BlockNumberOrTag::Tag not supported");
+        let BlockNumberOrTag::Number(number) = block else {
+            return Err(Error::TagNotSupported.into());
         };
 
         self.db
