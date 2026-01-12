@@ -195,3 +195,136 @@ impl Database for Db {
         Ok(self.inner.write(batch)?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::db::test_utils::{self, create_test_witness, create_num_hash};
+
+    use super::*;
+
+    /// Creates a temporary database for testing.
+    fn create_test_db() -> eyre::Result<(Db, tempfile::TempDir)> {
+        let temp_dir = tempfile::tempdir()?;
+        let opts = DbOptions::default().with_path(temp_dir.path());
+        let db = Db::new_with_opts(&opts)?;
+        Ok((db, temp_dir))
+    }
+
+    // ==================== Basic Operations Tests ====================
+
+    #[tokio::test]
+    async fn test_insert_and_get_by_hash() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_insert_and_get_by_hash(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_insert_and_get_by_number() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_insert_and_get_by_number(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_get_nonexistent_by_hash() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_get_nonexistent_by_hash(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_get_nonexistent_by_number() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_get_nonexistent_by_number(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_update_and_get_latest_block() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_update_and_get_latest_block(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_update_and_get_oldest_block() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+
+        // Initially default
+        let initial = db.get_oldest_block().await?;
+        assert_eq!(initial, 0);
+
+        // Update and verify
+        db.update_oldest_block(50).await?;
+
+        let oldest = db.get_oldest_block().await?;
+        assert_eq!(oldest, 50);
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_overwrite_existing() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_overwrite_existing(&db).await
+    }
+
+    // ==================== Deletion Tests ====================
+
+    #[tokio::test]
+    async fn test_delete_single() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_delete_single(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_delete_nonexistent() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_delete_nonexistent(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_delete_range() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_delete_range(&db).await
+    }
+
+    #[tokio::test]
+    async fn test_delete_range_partial() -> eyre::Result<()> {
+        let (db, _temp_dir) = create_test_db()?;
+        test_utils::test_delete_range_partial(&db).await
+    }
+
+    // ==================== Persistence Tests ====================
+
+    #[tokio::test]
+    async fn test_persistence() -> eyre::Result<()> {
+        let temp_dir = tempfile::tempdir()?;
+        let num_hash = create_num_hash(42);
+        let witness = create_test_witness()?;
+
+        // Insert data and close
+        {
+            let opts = DbOptions::default().with_path(temp_dir.path());
+            let db = Db::new_with_opts(&opts)?;
+            db.insert(num_hash, witness.clone()).await?;
+            db.update_latest_block(num_hash).await?;
+            db.update_oldest_block(10).await?;
+        }
+
+        // Reopen and verify data persisted
+        {
+            let opts = DbOptions::default().with_path(temp_dir.path());
+            let db = Db::new_with_opts(&opts)?;
+
+            let retrieved = db.get_by_hash(num_hash.hash).await?;
+            assert!(retrieved.is_some());
+            assert_eq!(retrieved.expect("witness should exist"), witness);
+
+            let latest = db.get_latest_block().await?;
+            assert_eq!(latest.number, num_hash.number);
+            assert_eq!(latest.hash, num_hash.hash);
+
+            let oldest = db.get_oldest_block().await?;
+            assert_eq!(oldest, 10);
+        }
+
+        Ok(())
+    }
+}

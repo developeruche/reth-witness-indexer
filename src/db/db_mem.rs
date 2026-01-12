@@ -129,206 +129,70 @@ impl Database for Db {
 
 #[cfg(test)]
 mod tests {
-    use crate::db::test_utils::create_test_witness;
+    use std::sync::Arc;
+
+    use crate::db::test_utils::{self, create_num_hash, create_test_witness};
 
     use super::*;
-
-    /// Creates a BlockNumHash from a block number with a random hash.
-    fn create_num_hash(number: u64) -> BlockNumHash {
-        BlockNumHash {
-            number,
-            hash: BlockHash::random(),
-        }
-    }
 
     // ==================== Basic Operations Tests ====================
 
     #[tokio::test]
     async fn test_insert_and_get_by_hash() -> eyre::Result<()> {
-        let db = Db::new();
-        let num_hash = create_num_hash(1);
-        let witness = create_test_witness()?;
-
-        db.insert(num_hash, witness.clone()).await?;
-
-        let retrieved = db.get_by_hash(num_hash.hash).await?;
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.expect("witness should exist"), witness);
-
-        Ok(())
+        test_utils::test_insert_and_get_by_hash(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_insert_and_get_by_number() -> eyre::Result<()> {
-        let db = Db::new();
-        let num_hash = create_num_hash(42);
-        let witness = create_test_witness()?;
-
-        db.insert(num_hash, witness.clone()).await?;
-
-        let retrieved = db.get_by_number(num_hash.number).await?;
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.expect("witness should exist"), witness);
-
-        Ok(())
+        test_utils::test_insert_and_get_by_number(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_get_nonexistent_by_hash() -> eyre::Result<()> {
-        let db = Db::new();
-        let hash = BlockHash::from([99u8; 32]);
-
-        let result = db.get_by_hash(hash).await?;
-        assert!(result.is_none());
-
-        Ok(())
+        test_utils::test_get_nonexistent_by_hash(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_get_nonexistent_by_number() -> eyre::Result<()> {
-        let db = Db::new();
-
-        let result = db.get_by_number(999).await?;
-        assert!(result.is_none());
-
-        Ok(())
+        test_utils::test_get_nonexistent_by_number(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_update_and_get_latest_block() -> eyre::Result<()> {
-        let db = Db::new();
-
-        // Initially default
-        let initial = db.get_latest_block().await?;
-        assert_eq!(initial.number, 0);
-
-        // Update and verify
-        let num_hash = create_num_hash(100);
-        db.update_latest_block(num_hash).await?;
-
-        let latest = db.get_latest_block().await?;
-        assert_eq!(latest.number, num_hash.number);
-        assert_eq!(latest.hash, num_hash.hash);
-
-        Ok(())
+        test_utils::test_update_and_get_latest_block(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_overwrite_existing() -> eyre::Result<()> {
-        let db = Db::new();
-        let num_hash = create_num_hash(5);
-        let witness1 = create_test_witness()?;
-
-        // Insert first witness
-        db.insert(num_hash, witness1).await?;
-
-        // Create a different witness for the same block number but different hash
-        let mut hash_bytes = [1u8; 32];
-        hash_bytes[..8].copy_from_slice(&5u64.to_le_bytes());
-        let num_hash2 = BlockNumHash {
-            number: 5,
-            hash: BlockHash::from(hash_bytes),
-        };
-        let witness2 = create_test_witness()?;
-
-        // Insert second witness with same number
-        db.insert(num_hash2, witness2.clone()).await?;
-
-        // Get by number should return the latest (witness2)
-        let retrieved = db.get_by_number(5).await?;
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.expect("witness should exist"), witness2);
-
-        // Old hash should still exist (both hashes stored)
-        let old_retrieved = db.get_by_hash(num_hash.hash).await?;
-        assert!(old_retrieved.is_some());
-
-        Ok(())
+        test_utils::test_overwrite_existing(&Db::new()).await
     }
 
     // ==================== Deletion Tests ====================
 
     #[tokio::test]
     async fn test_delete_single() -> eyre::Result<()> {
-        let db = Db::new();
-        let num_hash = create_num_hash(10);
-        let witness = create_test_witness()?;
-
-        db.insert(num_hash, witness).await?;
-
-        // Verify it exists
-        assert!(db.get_by_number(num_hash.number).await?.is_some());
-        assert!(db.get_by_hash(num_hash.hash).await?.is_some());
-
-        // Delete
-        db.delete(num_hash.number).await?;
-
-        // Verify removal from both maps
-        assert!(db.get_by_number(num_hash.number).await?.is_none());
-        assert!(db.get_by_hash(num_hash.hash).await?.is_none());
-
-        Ok(())
+        test_utils::test_delete_single(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_delete_nonexistent() -> eyre::Result<()> {
-        let db = Db::new();
-
-        // Should succeed silently
-        db.delete(999).await?;
-
-        Ok(())
+        test_utils::test_delete_nonexistent(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_delete_range() -> eyre::Result<()> {
-        let db = Db::new();
-
-        // Insert blocks 1-5
-        for i in 1..=5 {
-            let num_hash = create_num_hash(i);
-            db.insert(num_hash, create_test_witness()?).await?;
-        }
-
-        // Delete range 2-4
-        db.delete_range(2..=4).await?;
-
-        // Verify 1 and 5 still exist
-        assert!(db.get_by_number(1).await?.is_some());
-        assert!(db.get_by_number(5).await?.is_some());
-
-        // Verify 2, 3, 4 are deleted
-        assert!(db.get_by_number(2).await?.is_none());
-        assert!(db.get_by_number(3).await?.is_none());
-        assert!(db.get_by_number(4).await?.is_none());
-
-        Ok(())
+        test_utils::test_delete_range(&Db::new()).await
     }
 
     #[tokio::test]
     async fn test_delete_range_partial() -> eyre::Result<()> {
-        let db = Db::new();
-
-        // Insert only blocks 1 and 3
-        db.insert(create_num_hash(1), create_test_witness()?).await?;
-        db.insert(create_num_hash(3), create_test_witness()?).await?;
-
-        // Delete range 1-5 (includes non-existent 2, 4, 5)
-        db.delete_range(1..=5).await?;
-
-        // Verify all are gone or were never there
-        assert!(db.get_by_number(1).await?.is_none());
-        assert!(db.get_by_number(3).await?.is_none());
-
-        Ok(())
+        test_utils::test_delete_range_partial(&Db::new()).await
     }
 
     // ==================== Concurrency Tests ====================
 
     #[tokio::test]
     async fn test_concurrent_inserts() -> eyre::Result<()> {
-        use std::sync::Arc;
-
         let db = Arc::new(Db::new());
         let mut handles = vec![];
 
@@ -359,8 +223,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_concurrent_reads() -> eyre::Result<()> {
-        use std::sync::Arc;
-
         let db = Arc::new(Db::new());
         let num_hash = create_num_hash(42);
         let witness = create_test_witness()?;
@@ -391,8 +253,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_concurrent_insert_and_delete() -> eyre::Result<()> {
-        use std::sync::Arc;
-
         let db = Arc::new(Db::new());
 
         // Pre-insert blocks 0-49 for deletion
@@ -447,8 +307,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_concurrent_insert_delete_same_block() -> eyre::Result<()> {
-        use std::sync::Arc;
-
         let db = Arc::new(Db::new());
         let num_hash = create_num_hash(42);
 

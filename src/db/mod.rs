@@ -86,10 +86,13 @@ pub trait Database: Sync + Send + 'static {
 pub(crate) mod test_utils {
     use std::sync::{Mutex, OnceLock};
 
-    use alloy_primitives::Bytes;
+    use alloy_eips::BlockNumHash;
+    use alloy_primitives::{BlockHash, Bytes};
     use alloy_rpc_types_debug::ExecutionWitness;
     use eyre::{eyre, Result};
     use rand::{rngs::StdRng, Rng, SeedableRng};
+
+    use super::Database;
 
     /// Global RNG singleton, initialized once from SEED env var or random.
     static RNG: OnceLock<Mutex<StdRng>> = OnceLock::new();
@@ -148,5 +151,168 @@ pub(crate) mod test_utils {
             keys,
             headers: vec![],
         })
+    }
+
+    /// Creates a BlockNumHash from a block number with a random hash.
+    pub fn create_num_hash(number: u64) -> BlockNumHash {
+        BlockNumHash {
+            number,
+            hash: BlockHash::random(),
+        }
+    }
+
+    // ==================== Basic Operations Tests ====================
+
+    pub async fn test_insert_and_get_by_hash(db: &impl Database) -> Result<()> {
+        let num_hash = create_num_hash(1);
+        let witness = create_test_witness()?;
+
+        db.insert(num_hash, witness.clone()).await?;
+
+        let retrieved = db.get_by_hash(num_hash.hash).await?;
+        assert!(retrieved.is_some());
+        assert_eq!(retrieved.expect("witness should exist"), witness);
+
+        Ok(())
+    }
+
+    pub async fn test_insert_and_get_by_number(db: &impl Database) -> Result<()> {
+        let num_hash = create_num_hash(42);
+        let witness = create_test_witness()?;
+
+        db.insert(num_hash, witness.clone()).await?;
+
+        let retrieved = db.get_by_number(num_hash.number).await?;
+        assert!(retrieved.is_some());
+        assert_eq!(retrieved.expect("witness should exist"), witness);
+
+        Ok(())
+    }
+
+    pub async fn test_get_nonexistent_by_hash(db: &impl Database) -> Result<()> {
+        let hash = BlockHash::from([99u8; 32]);
+
+        let result = db.get_by_hash(hash).await?;
+        assert!(result.is_none());
+
+        Ok(())
+    }
+
+    pub async fn test_get_nonexistent_by_number(db: &impl Database) -> Result<()> {
+        let result = db.get_by_number(999).await?;
+        assert!(result.is_none());
+
+        Ok(())
+    }
+
+    pub async fn test_update_and_get_latest_block(db: &impl Database) -> Result<()> {
+        // Initially default
+        let initial = db.get_latest_block().await?;
+        assert_eq!(initial.number, 0);
+
+        // Update and verify
+        let num_hash = create_num_hash(100);
+        db.update_latest_block(num_hash).await?;
+
+        let latest = db.get_latest_block().await?;
+        assert_eq!(latest.number, num_hash.number);
+        assert_eq!(latest.hash, num_hash.hash);
+
+        Ok(())
+    }
+
+    pub async fn test_overwrite_existing(db: &impl Database) -> Result<()> {
+        let num_hash = create_num_hash(5);
+        let witness1 = create_test_witness()?;
+
+        // Insert first witness
+        db.insert(num_hash, witness1).await?;
+
+        // Create a different witness for the same block number but different hash
+        let num_hash2 = BlockNumHash {
+            number: 5,
+            hash: BlockHash::random(),
+        };
+        let witness2 = create_test_witness()?;
+
+        // Insert second witness with same number
+        db.insert(num_hash2, witness2.clone()).await?;
+
+        // Get by number should return the latest (witness2)
+        let retrieved = db.get_by_number(5).await?;
+        assert!(retrieved.is_some());
+        assert_eq!(retrieved.expect("witness should exist"), witness2);
+
+        // Old hash should still exist (both hashes stored)
+        let old_retrieved = db.get_by_hash(num_hash.hash).await?;
+        assert!(old_retrieved.is_some());
+
+        Ok(())
+    }
+
+    // ==================== Deletion Tests ====================
+
+    pub async fn test_delete_single(db: &impl Database) -> Result<()> {
+        let num_hash = create_num_hash(10);
+        let witness = create_test_witness()?;
+
+        db.insert(num_hash, witness).await?;
+
+        // Verify it exists
+        assert!(db.get_by_number(num_hash.number).await?.is_some());
+        assert!(db.get_by_hash(num_hash.hash).await?.is_some());
+
+        // Delete
+        db.delete(num_hash.number).await?;
+
+        // Verify removal from both maps
+        assert!(db.get_by_number(num_hash.number).await?.is_none());
+        assert!(db.get_by_hash(num_hash.hash).await?.is_none());
+
+        Ok(())
+    }
+
+    pub async fn test_delete_nonexistent(db: &impl Database) -> Result<()> {
+        // Should succeed silently
+        db.delete(999).await?;
+
+        Ok(())
+    }
+
+    pub async fn test_delete_range(db: &impl Database) -> Result<()> {
+        // Insert blocks 1-5
+        for i in 1..=5 {
+            let num_hash = create_num_hash(i);
+            db.insert(num_hash, create_test_witness()?).await?;
+        }
+
+        // Delete range 2-4
+        db.delete_range(2..=4).await?;
+
+        // Verify 1 and 5 still exist
+        assert!(db.get_by_number(1).await?.is_some());
+        assert!(db.get_by_number(5).await?.is_some());
+
+        // Verify 2, 3, 4 are deleted
+        assert!(db.get_by_number(2).await?.is_none());
+        assert!(db.get_by_number(3).await?.is_none());
+        assert!(db.get_by_number(4).await?.is_none());
+
+        Ok(())
+    }
+
+    pub async fn test_delete_range_partial(db: &impl Database) -> Result<()> {
+        // Insert only blocks 1 and 3
+        db.insert(create_num_hash(1), create_test_witness()?).await?;
+        db.insert(create_num_hash(3), create_test_witness()?).await?;
+
+        // Delete range 1-5 (includes non-existent 2, 4, 5)
+        db.delete_range(1..=5).await?;
+
+        // Verify all are gone or were never there
+        assert!(db.get_by_number(1).await?.is_none());
+        assert!(db.get_by_number(3).await?.is_none());
+
+        Ok(())
     }
 }

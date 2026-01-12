@@ -6141,6 +6141,7 @@ dependencies = [
  "reth-storage-api",
  "rocksdb",
  "serde",
+ "tempfile",
  "thiserror 2.0.17",
  "tokio",
 ]
