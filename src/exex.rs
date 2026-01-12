@@ -65,6 +65,7 @@ impl Pruner {
                     if oldest <= block_number {
                         db.delete_range(oldest..=block_number).await?;
                         oldest = block_number.saturating_add(1);
+                        db.update_oldest_block(oldest).await?;
                     }
                 }
             }
@@ -75,6 +76,7 @@ impl Pruner {
                 if oldest < prune_up_to {
                     db.delete_range(oldest..=prune_up_to).await?;
                     oldest = prune_up_to.saturating_add(1);
+                    db.update_oldest_block(oldest).await?;
                 }
             },
         }
@@ -191,6 +193,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
             number: first_reverted.number().saturating_sub(1),
             hash: first_reverted.parent_hash(),
         };
+        self.db.update_latest_block(self.chain_tip).await?;
 
         Ok(())
     }
@@ -205,6 +208,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
             self.db.insert(block.num_hash(), witness).await?;
         }
         self.chain_tip = chain.tip().num_hash();
+        self.db.update_latest_block(self.chain_tip).await?;
 
         Ok(())
     }
