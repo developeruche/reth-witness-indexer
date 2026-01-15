@@ -89,8 +89,8 @@ pub(crate) mod test_utils {
     use alloy_eips::BlockNumHash;
     use alloy_primitives::{BlockHash, Bytes};
     use alloy_rpc_types_debug::ExecutionWitness;
-    use eyre::{eyre, Result};
-    use rand::{rngs::StdRng, Rng, SeedableRng};
+    use eyre::{Result, eyre};
+    use rand::{Rng, SeedableRng, rngs::StdRng};
 
     use super::Database;
 
@@ -303,8 +303,10 @@ pub(crate) mod test_utils {
 
     pub async fn test_delete_range_partial(db: &impl Database) -> Result<()> {
         // Insert only blocks 1 and 3
-        db.insert(create_num_hash(1), create_test_witness()?).await?;
-        db.insert(create_num_hash(3), create_test_witness()?).await?;
+        db.insert(create_num_hash(1), create_test_witness()?)
+            .await?;
+        db.insert(create_num_hash(3), create_test_witness()?)
+            .await?;
 
         // Delete range 1-5 (includes non-existent 2, 4, 5)
         db.delete_range(1..=5).await?;

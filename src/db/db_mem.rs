@@ -10,50 +10,52 @@ use std::{collections::HashMap, ops::RangeInclusive};
 use alloy_eips::BlockNumHash;
 use alloy_primitives::{BlockHash, BlockNumber};
 use alloy_rpc_types_debug::ExecutionWitness;
-use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 
 use super::{Database, DatabaseError};
 
 /// In-memory witness storage.
+#[derive(Default)]
+pub struct Db {
+    inner: RwLock<DbInner>,
+}
+
+/// Inner storage.
 ///
 /// Uses two maps for indexing:
 /// - `primary`: `BlockHash -> ExecutionWitness`
 /// - `reverse`: `BlockNumber -> BlockHash`
-pub struct Db {
-    latest_block: Mutex<BlockNumHash>,
-    primary: Mutex<HashMap<BlockHash, ExecutionWitness>>,
-    reverse: Mutex<HashMap<BlockNumber, BlockHash>>,
+#[derive(Default)]
+struct DbInner {
+    latest_block: BlockNumHash,
+    primary: HashMap<BlockHash, ExecutionWitness>,
+    reverse: HashMap<BlockNumber, BlockHash>,
 }
 
 impl Db {
     /// Creates a new empty in-memory database.
     pub fn new() -> Self {
-        let primary = Mutex::new(HashMap::new());
-        let reverse = Mutex::new(HashMap::new());
-
-        Self {
-            latest_block: Default::default(),
-            primary,
-            reverse,
-        }
+        Self::default()
     }
 }
 
 #[async_trait::async_trait]
 impl Database for Db {
     async fn update_latest_block(&self, latest_block: BlockNumHash) -> Result<(), DatabaseError> {
-        let mut guard = self.latest_block.lock().await;
-        guard.number = latest_block.number;
-        guard.hash = latest_block.hash;
+        let mut guard = self.inner.write().await;
+
+        guard.latest_block.number = latest_block.number;
+        guard.latest_block.hash = latest_block.hash;
 
         Ok(())
     }
 
     async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError> {
-        let guard = self.latest_block.lock().await;
+        let guard = self.inner.read().await;
+
         Ok(BlockNumHash {
-            number: guard.number,
-            hash: guard.hash,
+            number: guard.latest_block.number,
+            hash: guard.latest_block.hash,
         })
     }
 
@@ -70,11 +72,10 @@ impl Database for Db {
         num_hash: BlockNumHash,
         witness: ExecutionWitness,
     ) -> Result<(), DatabaseError> {
-        let mut primary = self.primary.lock().await;
-        let mut reverse = self.reverse.lock().await;
+        let mut guard = self.inner.write().await;
 
-        primary.insert(num_hash.hash, witness);
-        reverse.insert(num_hash.number, num_hash.hash);
+        guard.primary.insert(num_hash.hash, witness);
+        guard.reverse.insert(num_hash.number, num_hash.hash);
 
         Ok(())
     }
@@ -83,12 +84,12 @@ impl Database for Db {
         &self,
         number: BlockNumber,
     ) -> Result<Option<ExecutionWitness>, DatabaseError> {
-        let primary_guard = self.primary.lock().await;
-        let reverse_guard = self.reverse.lock().await;
+        let guard = self.inner.read().await;
 
-        let witness = reverse_guard
+        let witness = guard
+            .reverse
             .get(&number)
-            .and_then(|hash| primary_guard.get(hash).cloned());
+            .and_then(|hash| guard.primary.get(hash).cloned());
 
         Ok(witness)
     }
@@ -97,29 +98,27 @@ impl Database for Db {
         &self,
         hash: BlockHash,
     ) -> Result<Option<ExecutionWitness>, DatabaseError> {
-        let witness = self.primary.lock().await.get(&hash).cloned();
+        let witness = self.inner.read().await.primary.get(&hash).cloned();
 
         Ok(witness)
     }
 
     async fn delete(&self, number: BlockNumber) -> Result<(), DatabaseError> {
-        let mut primary = self.primary.lock().await;
-        let mut reverse = self.reverse.lock().await;
+        let mut guard = self.inner.write().await;
 
-        if let Some(hash) = reverse.remove(&number) {
-            primary.remove(&hash);
+        if let Some(hash) = guard.reverse.remove(&number) {
+            guard.primary.remove(&hash);
         }
 
         Ok(())
     }
 
     async fn delete_range(&self, range: RangeInclusive<BlockNumber>) -> Result<(), DatabaseError> {
-        let mut primary_guard = self.primary.lock().await;
-        let mut reverse_guard = self.reverse.lock().await;
+        let mut guard = self.inner.write().await;
 
         for number in range {
-            if let Some(hash) = reverse_guard.remove(&number) {
-                primary_guard.remove(&hash);
+            if let Some(hash) = guard.reverse.remove(&number) {
+                guard.primary.remove(&hash);
             }
         }
 
@@ -257,7 +256,8 @@ mod tests {
 
         // Pre-insert blocks 0-49 for deletion
         for i in 0..50 {
-            db.insert(create_num_hash(i), create_test_witness()?).await?;
+            db.insert(create_num_hash(i), create_test_witness()?)
+                .await?;
         }
 
         let mut handles = vec![];
@@ -273,9 +273,8 @@ mod tests {
         for i in 50..100 {
             let db_clone = Arc::clone(&db);
             let witness = create_test_witness()?;
-            let handle = tokio::spawn(async move {
-                db_clone.insert(create_num_hash(i), witness).await
-            });
+            let handle =
+                tokio::spawn(async move { db_clone.insert(create_num_hash(i), witness).await });
             handles.push(handle);
         }
 

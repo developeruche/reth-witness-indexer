@@ -56,9 +56,9 @@ pub struct Pruner {
 
 impl Pruner {
     /// Runs the pruner until the policy terminates (e.g., channel closes for [`PruningPolicy::EventDriven`]).
-    ///
-    /// The `oldest` parameter is the oldest block number currently in the database.
-    pub async fn run<Db: Database>(self, db: Arc<Db>, mut oldest: BlockNumber) -> eyre::Result<()> {
+    pub async fn run<Db: Database>(self, db: Arc<Db>) -> eyre::Result<()> {
+        let mut oldest = db.get_oldest_block().await?;
+
         match self.policy {
             PruningPolicy::EventDriven { mut rx } => {
                 while let Some(block_number) = rx.recv().await {
@@ -150,10 +150,8 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 
-            let oldest_block = db.get_oldest_block().await?;
-
             self.ctx.components.task_executor().spawn(async move {
-                if let Err(e) = pruner.run(db, oldest_block).await {
+                if let Err(e) = pruner.run(db).await {
                     println!("pruner err={e}");
                 }
             });

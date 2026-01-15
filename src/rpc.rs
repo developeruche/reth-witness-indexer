@@ -26,11 +26,14 @@ use crate::{
 #[rpc(server, namespace = "indexed")]
 pub trait IndexedWitnessRpcApi {
     /// Returns the execution witness for the given block number.
-    #[method(name = "executionWitness")]
-    async fn indexed_witness(&self, block: BlockNumberOrTag) -> RpcResult<ExecutionWitness>;
+    #[method(name = "witnessByNumber")]
+    async fn indexed_witness_by_number(
+        &self,
+        block: BlockNumberOrTag,
+    ) -> RpcResult<ExecutionWitness>;
 
     /// Returns the execution witness for the given block hash.
-    #[method(name = "executionWitnessByBlockHash")]
+    #[method(name = "witnessByBlockHash")]
     async fn indexed_witness_by_block_hash(&self, hash: BlockHash) -> RpcResult<ExecutionWitness>;
 }
 
@@ -51,7 +54,10 @@ impl<Db: Database> WitnessServiceRpc<Db> {
 /// Implementation of [`IndexedWitnessRpcApiServer`] for [`WitnessServiceRpc`].
 #[async_trait::async_trait]
 impl<Db: Database> IndexedWitnessRpcApiServer for WitnessServiceRpc<Db> {
-    async fn indexed_witness(&self, block: BlockNumberOrTag) -> RpcResult<ExecutionWitness> {
+    async fn indexed_witness_by_number(
+        &self,
+        block: BlockNumberOrTag,
+    ) -> RpcResult<ExecutionWitness> {
         let BlockNumberOrTag::Number(number) = block else {
             return Err(Error::TagNotSupported.into());
         };

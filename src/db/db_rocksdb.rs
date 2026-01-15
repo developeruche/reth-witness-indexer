@@ -198,7 +198,7 @@ impl Database for Db {
 
 #[cfg(test)]
 mod tests {
-    use crate::db::test_utils::{self, create_test_witness, create_num_hash};
+    use crate::db::test_utils::{self, create_num_hash, create_test_witness};
 
     use super::*;
 
