@@ -110,6 +110,20 @@ impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
         })
     }
 
+    /// Configures the tip to start indexing from.
+    ///
+    /// The default `chain_tip` is `BlockNumHash::default()`. If set to a different value, this
+    /// value will be used irrespective of the `latest_block` recovered from database.
+    ///
+    /// - Set `chain_tip` to forcefully start indexing from configured `chain_tip`
+    /// - Do not set `chain_tip` to:
+    ///     - Start indexing from database recovered tip
+    ///     - Indexing from genesis
+    pub fn with_chain_tip(mut self, chain_tip: BlockNumHash) -> Self {
+        self.chain_tip = chain_tip;
+        self
+    }
+
     /// Configures event-driven pruning via the given channel.
     ///
     /// See [`PruningPolicy::EventDriven`] for details.
@@ -139,12 +153,16 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
     /// 2. Spawns the pruner task if configured
     /// 3. Enters the main loop processing commit/revert notifications
     pub async fn run(mut self) -> eyre::Result<()> {
-        let latest_block = self.db.get_latest_block().await?;
-        if latest_block.ne(&BlockNumHash::default()) {
-            self.chain_tip = latest_block;
+        // Start indexing (in the following order) from:
+        // - `chain_tip` if configured
+        // - DB recovered chain tip
+        if self.chain_tip == BlockNumHash::default() {
+            self.chain_tip = self.db.get_latest_block().await?;
+        }
+        if self.chain_tip.number > 0 {
             self.ctx
                 .events
-                .send(ExExEvent::FinishedHeight(latest_block))?;
+                .send(ExExEvent::FinishedHeight(self.chain_tip))?;
         }
 
         if let Some(pruner) = self.pruner.take() {
