@@ -5,8 +5,14 @@
 //!
 //! ## RPC Methods
 //!
-//! - `indexed_executionWitness` - Fetch witness by block number
-//! - `indexed_executionWitnessByBlockHash` - Fetch witness by block hash
+//! - `indexed_witnessByNumber` - Fetch witness by block number
+//! - `indexed_witnessByBlockHash` - Fetch witness by block hash
+//!
+//! ## Architecture
+//!
+//! Hash-based lookups use reth's [`HeaderProvider`] to convert block hash to block number,
+//! then query the witness database by number. This eliminates the need for a separate
+//! hash-to-witness index in the database.
 
 use std::sync::Arc;
 
@@ -14,6 +20,7 @@ use alloy_eips::BlockNumberOrTag;
 use alloy_primitives::BlockHash;
 use alloy_rpc_types_debug::ExecutionWitness;
 use jsonrpsee::{core::RpcResult, proc_macros::rpc};
+use reth_storage_api::BlockNumReader;
 
 use crate::{
     db::Database,
@@ -39,21 +46,29 @@ pub trait IndexedWitnessRpcApi {
 
 /// RPC service implementation for serving indexed execution witnesses.
 ///
-/// Wraps a [`Database`] implementation and exposes it via the [`IndexedWitnessRpcApi`] trait.
-pub struct WitnessServiceRpc<Db: Database> {
+/// Uses a [`BlockNumReader`] provider for hash-to-number conversion and a [`Database`]
+/// for witness storage. This architecture eliminates the need for a hash-to-witness
+/// index in the database.
+#[derive(Debug)]
+pub struct WitnessServiceRpc<P, Db> {
+    provider: P,
     db: Arc<Db>,
 }
 
-impl<Db: Database> WitnessServiceRpc<Db> {
-    /// Creates a new RPC service with the given database.
-    pub const fn new(db: Arc<Db>) -> Self {
-        Self { db }
+impl<P, Db> WitnessServiceRpc<P, Db> {
+    /// Creates a new RPC service with the given provider and database.
+    pub const fn new(provider: P, db: Arc<Db>) -> Self {
+        Self { provider, db }
     }
 }
 
 /// Implementation of [`IndexedWitnessRpcApiServer`] for [`WitnessServiceRpc`].
 #[async_trait::async_trait]
-impl<Db: Database> IndexedWitnessRpcApiServer for WitnessServiceRpc<Db> {
+impl<P, Db> IndexedWitnessRpcApiServer for WitnessServiceRpc<P, Db>
+where
+    P: BlockNumReader + Send + Sync + 'static,
+    Db: Database,
+{
     async fn indexed_witness_by_number(
         &self,
         block: BlockNumberOrTag,
@@ -70,8 +85,16 @@ impl<Db: Database> IndexedWitnessRpcApiServer for WitnessServiceRpc<Db> {
     }
 
     async fn indexed_witness_by_block_hash(&self, hash: BlockHash) -> RpcResult<ExecutionWitness> {
+        // Use the provider to get the block number for the provided block hash.
+        let number = self
+            .provider
+            .block_number(hash)
+            .map_err(Error::Provider)?
+            .ok_or(Error::WitnessNotFound(BlockNumberOrHash::Hash(hash)))?;
+
+        // Query by number
         self.db
-            .get_by_hash(hash)
+            .get_by_number(number)
             .await
             .map_err(Error::Database)?
             .ok_or(Error::WitnessNotFound(BlockNumberOrHash::Hash(hash)).into())

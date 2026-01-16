@@ -1,6 +1,6 @@
-//! Execution Extension (ExEx) for indexing execution witnesses.
+//! Execution Extension (`ExEx`) for indexing execution witnesses.
 //!
-//! This module provides [`WitnessIndexer`], a reth ExEx that listens to chain state
+//! This module provides [`WitnessIndexer`], a reth `ExEx` that listens to chain state
 //! notifications and extracts execution witnesses for each committed block.
 //!
 //! ## Behavior
@@ -16,7 +16,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy_consensus::BlockHeader;
 use alloy_eips::BlockNumHash;
-use alloy_primitives::BlockNumber;
+use alloy_primitives::{BlockNumber, Sealable};
 use alloy_rlp::Encodable;
 use alloy_rpc_types_debug::ExecutionWitness;
 use futures_util::TryStreamExt;
@@ -29,10 +29,98 @@ use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnes
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
 use tokio::sync::mpsc;
 
-use crate::db::Database;
+use crate::db::{Database, DatabaseCliArgs, DatabaseConfig};
 
 mod pruner;
-pub use pruner::Pruner;
+pub use pruner::{Pruner, PrunerCliArgs, PrunerConfig};
+
+/// CLI arguments to configure the [`WitnessIndexer`].
+#[derive(Debug, Clone, clap::Args)]
+pub struct WitnessIndexerCliArgs {
+    /// An optional block number to start indexing from.
+    ///
+    /// If some, the latest block from database will be ignored and indexing will start from this
+    /// configured start block.
+    #[arg(long = "reth-witness-indexer.start-block")]
+    start_block: Option<BlockNumber>,
+    /// Boolean to indicate whether or not to include ancestor headers in the execution witness.
+    ///
+    /// For more information refer [these docs][ref].
+    ///
+    /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
+    #[arg(long = "reth-witness-indexer.include-headers", default_value_t = false)]
+    include_headers: bool,
+    /// CLI arguments to configure the indexer's database.
+    #[command(flatten)]
+    db: DatabaseCliArgs,
+    /// CLI arguments to configure an optional pruner for the indexer.
+    #[command(flatten)]
+    pruner: Option<PrunerCliArgs>,
+}
+
+impl WitnessIndexerCliArgs {
+    /// Consumes the CLI args and returns the indexer config.
+    pub fn into_config(
+        self,
+        pruner_rx: Option<mpsc::Receiver<BlockNumber>>,
+    ) -> WitnessIndexerConfig {
+        WitnessIndexerConfig {
+            start_block: self.start_block,
+            include_headers: self.include_headers,
+            db: self.db.into(),
+            pruner: self.pruner.map(|cli_args| cli_args.into_config(pruner_rx)),
+        }
+    }
+}
+
+/// Configuration for the [`WitnessIndexer`].
+#[derive(Debug, Default)]
+pub struct WitnessIndexerConfig {
+    /// An optional block number to start indexing from.
+    ///
+    /// If some, the latest block from database will be ignored and indexing will start from this
+    /// configured start block.
+    start_block: Option<BlockNumber>,
+    /// Boolean to indicate whether or not to include ancestor headers in the execution witness.
+    ///
+    /// For more information refer [these docs][ref].
+    ///
+    /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
+    include_headers: bool,
+    /// Database configuration for the indexer.
+    db: DatabaseConfig,
+    /// Optional configuration for the indexer's pruner.
+    pruner: Option<PrunerConfig>,
+}
+
+impl WitnessIndexerConfig {
+    /// Set the block number to start indexing from.
+    pub const fn with_start_block(mut self, start_block: BlockNumber) -> Self {
+        self.start_block = Some(start_block);
+        self
+    }
+
+    /// Set a boolean to indicate whether or not to include ancestor headers in the execution
+    /// witnesses.
+    pub const fn with_headers(mut self, include: bool) -> Self {
+        self.include_headers = include;
+        self
+    }
+
+    /// Configure the indexer's [`Pruner`] with the [periodic
+    /// policy][PruningPolicy::Periodic].
+    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
+        self.pruner = Some(PrunerConfig::periodic(interval, n_recent));
+        self
+    }
+
+    /// Configure the indexer's [`Pruner`] with the [event-driven
+    /// policy][PruningPolicy::EventDriven].
+    pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
+        self.pruner = Some(PrunerConfig::event_driven(rx));
+        self
+    }
+}
 
 /// Execution Extension that indexes execution witnesses for each block.
 ///
@@ -41,56 +129,57 @@ pub use pruner::Pruner;
 /// - Stores witnesses for newly committed blocks
 ///
 /// Use the builder methods to configure optional pruning before calling [`run`](Self::run).
-pub struct WitnessIndexer<Node: FullNodeComponents, Db> {
+#[derive(Debug)]
+pub struct WitnessIndexer<Node: FullNodeComponents> {
     ctx: ExExContext<Node>,
-    db: Arc<Db>,
+    db: Arc<dyn Database>,
     chain_tip: BlockNumHash,
     pruner: Option<Pruner>,
+    include_headers: bool,
 }
 
-impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
-    /// Creates a new witness indexer with the given ExEx context and database.
-    pub async fn new(ctx: ExExContext<Node>, db: Arc<Db>) -> eyre::Result<Self> {
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
+    /// Returns a new [`WitnessIndexer`] configured with the provided CLI arguments.
+    pub async fn new_with_cli_args(
+        ctx: ExExContext<Node>,
+        cli_args: WitnessIndexerCliArgs,
+        pruner_rx: Option<mpsc::Receiver<BlockNumber>>,
+    ) -> eyre::Result<Self> {
+        Self::new_with_config(ctx, cli_args.into_config(pruner_rx)).await
+    }
+
+    /// Returns a new [`WitnessIndexer`] configured with the provided configuration.
+    pub async fn new_with_config(
+        ctx: ExExContext<Node>,
+        config: WitnessIndexerConfig,
+    ) -> eyre::Result<Self> {
+        let db = config.db.build()?;
+
+        let chain_tip = if let Some(number) = config.start_block {
+            let hash = ctx
+                .components
+                .provider()
+                .header_by_number(number)?
+                .map(|header| header.hash_slow())
+                .ok_or_else(|| eyre::eyre!("--start-block={number} not found in chain"))?;
+            BlockNumHash { number, hash }
+        } else {
+            db.get_latest_block().await?
+        };
+
+        let pruner = config.pruner.map(|config| config.build()).transpose()?;
+
         Ok(Self {
             ctx,
             db,
-            chain_tip: BlockNumHash::default(),
-            pruner: None,
+            chain_tip,
+            pruner,
+            include_headers: config.include_headers,
         })
-    }
-
-    /// Configures the tip to start indexing from.
-    ///
-    /// The default `chain_tip` is `BlockNumHash::default()`. If set to a different value, this
-    /// value will be used irrespective of the `latest_block` recovered from database.
-    ///
-    /// - Set `chain_tip` to forcefully start indexing from configured `chain_tip`
-    /// - Do not set `chain_tip` to:
-    ///     - Start indexing from database recovered tip
-    ///     - Indexing from genesis
-    pub fn with_chain_tip(mut self, chain_tip: BlockNumHash) -> Self {
-        self.chain_tip = chain_tip;
-        self
-    }
-
-    /// Configures event-driven pruning via the given channel.
-    ///
-    /// See [`PruningPolicy::EventDriven`] for details.
-    pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
-        self.pruner = Some(Pruner::event_driven(rx));
-        self
-    }
-
-    /// Configures periodic pruning to retain only the `n_recent` most recent blocks.
-    ///
-    /// See [`PruningPolicy::Periodic`] for details.
-    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
-        self.pruner = Some(Pruner::periodic(interval, n_recent));
-        self
     }
 }
 
-impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// Runs the indexer, processing chain notifications indefinitely.
     ///
     /// This method:
@@ -211,7 +300,7 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         // If not enabled, we fetch only from the smallest block accessed during block execution.
         //
         // [EIP-2935]: https://eips.ethereum.org/EIPS/eip-2935.
-        let headers = if cfg!(feature = "with-headers") {
+        let headers = if self.include_headers {
             let smallest = match lowest_block_number {
                 Some(smallest) => smallest,
                 None => block.number().saturating_sub(1),

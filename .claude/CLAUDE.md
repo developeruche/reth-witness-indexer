@@ -13,22 +13,11 @@ The indexer updates its state from changes in the Reth node's state. Furthermore
 ```rust
 ```
 
-
 ### Database
 
 The [`Database`](src/db/mod.rs) module describes the minimal required CRUD behaviour for storing and fetching `ExecutionWitness` by a block number of block hash.
 
-The database must also store the latest known block to recover the chain tip on startup from DB.
-
-The project provides the following feature-gated implementations:
-1. [In-memory DB](src/db/db_mem.rs):
-```toml
-reth-witness-indexer = { git = "...", default-features = false, feature = ["db-mem"] }
-```
-2. [RocksDB](src/db/db_rocksdb.rs): Enabled by default
-```toml
-reth-witness-indexer = { git = "..." }
-```
+The default database implementation makes use of [`reth_db`][https://reth.rs/docs/reth_db/index.html].
 
 ### Error
 
@@ -36,7 +25,7 @@ The [`Error`](src/error.rs) module implements an error enum that is used by the 
 
 ### ExEx
 
-The [`exex`](src/exex.rs) module includes the `WitnessIndexer` type that encapsulates the `ExExContext`. It also includes an arc'd reference to the database, caches the chain tip and includes an optional `Pruner`.
+The [`exex`](src/exex/mod.rs) module includes the `WitnessIndexer` type that encapsulates the `ExExContext`. It also includes an arc'd reference to the database, caches the chain tip and includes an optional `Pruner`.
 
 The exex's behaviour is straightforward:
 1. Upon startup, send a `FinishedHeight` event to the reth node, to inform the current chain tip known to the indexer
