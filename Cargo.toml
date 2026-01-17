@@ -118,16 +118,27 @@ eyre = "0.6"
 futures-util = "0.3"
 jsonrpsee = { version = "0.26", features = ["server", "macros"] }
 postcard = { version = "1.1", default-features = false, features = ["alloc"], optional = true }
+rand = { version = "0.9", optional = true }
 serde = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.0", default-features = false }
 
 [features]
-default = ["db-reth"]
+default = ["db-reth", "test-utils"]
 
 # database
 db-reth = ["reth-db", "reth-db-api", "reth-db-common", "postcard"]
 
+# test utilities
+test-utils = ["rand"]
+
 [dev-dependencies]
+eyre = "0.6"
 rand = "0.9"
+reth-chainspec = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-exex-test-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3", features = ["test-utils"] }
+reth-testing-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 tempfile = "3.15"
+tokio = { version = "1.0", features = ["full", "test-util"] }

@@ -116,8 +116,12 @@ pub trait Database: Sync + Send + 'static + std::fmt::Debug {
     async fn delete_range(&self, range: RangeInclusive<BlockNumber>) -> Result<(), DatabaseError>;
 }
 
-#[cfg(test)]
-pub(crate) mod test_utils {
+/// Test utilities for creating mock witnesses and block identifiers.
+///
+/// These utilities are available for integration tests and external test suites
+/// when the `test-utils` feature is enabled.
+#[cfg(any(test, feature = "test-utils"))]
+pub mod test_utils {
     use std::sync::{Mutex, OnceLock};
 
     use alloy_eips::BlockNumHash;
@@ -149,7 +153,7 @@ pub(crate) mod test_utils {
     /// - Keys: 1-8 entries, each 32 bytes
     /// - Codes: 1-8 entries, each 32..=128 bytes
     /// - Headers: empty vector
-    pub(crate) fn create_test_witness() -> Result<ExecutionWitness> {
+    pub fn create_test_witness() -> Result<ExecutionWitness> {
         let mut rng = get_rng()
             .lock()
             .map_err(|e| eyre!("failed to acquire RNG lock: {}", e))?;
@@ -185,8 +189,8 @@ pub(crate) mod test_utils {
         })
     }
 
-    /// Creates a BlockNumHash from a block number with a random hash.
-    pub(crate) fn create_num_hash(number: u64) -> BlockNumHash {
+    /// Creates a `BlockNumHash` from a block number with a random hash.
+    pub fn create_num_hash(number: u64) -> BlockNumHash {
         BlockNumHash {
             number,
             hash: BlockHash::random(),
