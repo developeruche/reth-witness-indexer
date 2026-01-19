@@ -177,6 +177,11 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             include_headers: config.include_headers,
         })
     }
+
+    /// Returns an arc'd reference to the indexer's [`Database`].
+    pub fn db(&self) -> Arc<dyn Database> {
+        Arc::clone(&self.db)
+    }
 }
 
 impl<Node: FullNodeComponents> WitnessIndexer<Node> {

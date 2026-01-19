@@ -50,24 +50,23 @@ pub trait IndexedWitnessRpcApi {
 /// for witness storage. This architecture eliminates the need for a hash-to-witness
 /// index in the database.
 #[derive(Debug)]
-pub struct WitnessServiceRpc<P, Db> {
+pub struct WitnessServiceRpc<P> {
     provider: P,
-    db: Arc<Db>,
+    db: Arc<dyn Database>,
 }
 
-impl<P, Db> WitnessServiceRpc<P, Db> {
+impl<P> WitnessServiceRpc<P> {
     /// Creates a new RPC service with the given provider and database.
-    pub const fn new(provider: P, db: Arc<Db>) -> Self {
+    pub const fn new(provider: P, db: Arc<dyn Database>) -> Self {
         Self { provider, db }
     }
 }
 
 /// Implementation of [`IndexedWitnessRpcApiServer`] for [`WitnessServiceRpc`].
 #[async_trait::async_trait]
-impl<P, Db> IndexedWitnessRpcApiServer for WitnessServiceRpc<P, Db>
+impl<P> IndexedWitnessRpcApiServer for WitnessServiceRpc<P>
 where
     P: BlockNumReader + Send + Sync + 'static,
-    Db: Database,
 {
     async fn indexed_witness_by_number(
         &self,

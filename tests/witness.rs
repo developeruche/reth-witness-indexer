@@ -3,99 +3,110 @@
 
 use std::sync::Arc;
 
-use alloy_consensus::constants::ETH_TO_WEI;
-use alloy_genesis::{Genesis, GenesisAccount};
-use alloy_primitives::U256;
-use alloy_signer_local::PrivateKeySigner;
-use eyre::ensure;
-use reth_chain_state::test_utils::TestBlockBuilder;
-use reth_chainspec::{ChainSpec, ChainSpecBuilder, EthChainSpec, MAINNET};
-use reth_db_common::init::init_genesis;
-use reth_ethereum_primitives::Block;
-use reth_evm::{ConfigureEvm, execute::Executor};
-use reth_evm_ethereum::EthEvmConfig;
+use alloy_consensus::BlockHeader;
+use alloy_primitives::{Address, U256};
+use alloy_provider::{Provider, ProviderBuilder, network::EthereumWallet};
+use alloy_rpc_types_eth::TransactionRequest;
+use reth_chainspec::{ChainSpecBuilder, EthChainSpec, MAINNET};
+use reth_e2e_test_utils::{node::NodeTestContext, wallet::Wallet};
 use reth_node_api::NodePrimitives;
-use reth_node_core::primitives::RecoveredBlock;
+use reth_node_builder::{NodeBuilder, NodeHandle};
+use reth_node_core::{args::RpcServerArgs, node_config::NodeConfig};
+use reth_node_ethereum::{EthereumAddOns, EthereumNode};
 use reth_primitives::EthPrimitives;
-use reth_provider::{
-    BlockWriter, LatestStateProviderRef, test_utils::create_test_provider_factory_with_chain_spec,
-};
-use reth_revm::database::StateProviderDatabase;
+use reth_provider::providers::BlockchainProvider;
+use reth_rpc_server_types::RpcModuleSelection;
+use reth_tasks::TaskManager;
+use reth_witness_indexer::exex::{WitnessIndexer, WitnessIndexerConfig};
 
-/// Generates `count` number of valid blocks, with valid consensus headers. We utilise the
-/// [`TestBlockBuilder`] to generate random blocks.
-///
-/// Assumption is that `signer_pk`'s account has sufficient balance so that the transactions
-/// included in the blocks do not revert.
-fn generate_valid_blocks<N: NodePrimitives>(
-    chain_spec: ChainSpec,
-    signer_pk: PrivateKeySigner,
-    count: u64,
-) -> eyre::Result<Vec<RecoveredBlock<Block>>> {
-    ensure!(
-        count >= 1,
-        "generate_valid_blocks MUST be called with count>=1"
-    );
-
-    let mut block_builder = TestBlockBuilder::<N>::default()
-        .with_signer_pk(signer_pk)
-        .with_chain_spec(chain_spec);
-
-    let mut parent_hash = block_builder.chain_spec.genesis_hash();
-
-    let mut blocks = Vec::with_capacity(count as usize);
-    for i in 1..=count {
-        let block = block_builder.generate_random_block(i, parent_hash);
-        parent_hash = block.hash();
-        blocks.push(block);
+mod utils {
+    use alloy_primitives::{Address, B256};
+    use alloy_rpc_types_engine::PayloadAttributes;
+    use reth_payload_builder::EthPayloadBuilderAttributes;
+    /// Helper function to create payload attributes from a timestamp.
+    pub(crate) fn eth_payload_attributes(timestamp: u64) -> EthPayloadBuilderAttributes {
+        let attributes = PayloadAttributes {
+            timestamp,
+            prev_randao: B256::ZERO,
+            suggested_fee_recipient: Address::ZERO,
+            withdrawals: Some(vec![]),
+            parent_beacon_block_root: Some(B256::ZERO),
+        };
+        EthPayloadBuilderAttributes::new(B256::ZERO, attributes)
     }
-
-    Ok(blocks)
 }
 
 /// Test: Extracted witness when re-executed against parent state computes the expected state root.
+#[allow(clippy::extra_unused_type_parameters)]
 async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
-    let signer_pk = PrivateKeySigner::random();
-    let address = signer_pk.address();
+    let chain_spec = Arc::new(
+        ChainSpecBuilder::default()
+            .chain(MAINNET.chain())
+            .osaka_activated()
+            .build(),
+    );
 
-    let chain_spec = ChainSpecBuilder::default()
-        .chain(MAINNET.chain())
-        .genesis(Genesis {
-            alloc: [(
-                address,
-                GenesisAccount {
-                    balance: U256::from(10 * ETH_TO_WEI),
-                    ..Default::default()
-                },
-            )]
-            .into(),
-            ..MAINNET.genesis.clone()
+    let tasks = TaskManager::current();
+    let exec = tasks.executor();
+
+    let node_config = NodeConfig::test()
+        .with_chain(chain_spec.clone())
+        .with_unused_ports()
+        .with_rpc(
+            RpcServerArgs::default()
+                .with_unused_ports()
+                .with_http()
+                .with_http_api(RpcModuleSelection::All),
+        );
+
+    // Build node with ExEx installed
+    let NodeHandle {
+        node,
+        node_exit_future: _,
+    } = NodeBuilder::new(node_config)
+        .testing_node(exec.clone())
+        .with_types_and_provider::<EthereumNode, BlockchainProvider<_>>()
+        .with_components(EthereumNode::components())
+        .with_add_ons(EthereumAddOns::default())
+        .install_exex("my-exex", |ctx| async move {
+            let config = WitnessIndexerConfig::default();
+            let witness_indexer = WitnessIndexer::new_with_config(ctx, config).await?;
+            Ok(witness_indexer.run())
         })
-        .osaka_activated()
-        .build();
-    let blocks = generate_valid_blocks::<N>(chain_spec.clone(), signer_pk, 10)?;
+        // TODO: extend RPC module
+        // .extend_rpc_modules(move |ctx| {
+        //     // TODO
+        // })
+        .launch()
+        .await?;
 
-    let chain_spec = Arc::new(chain_spec);
-    let evm_config = EthEvmConfig::new(chain_spec.clone());
+    let mut node = NodeTestContext::new(node, utils::eth_payload_attributes).await?;
 
-    let provider_factory = create_test_provider_factory_with_chain_spec(chain_spec);
-    init_genesis(&provider_factory)?;
+    let wallet = Wallet::default().with_chain_id(chain_spec.chain().into());
+    let signer = wallet.wallet_gen().swap_remove(0);
 
-    let provider = provider_factory.provider()?;
-    let provider_rw = provider_factory.provider_rw()?;
+    let provider = ProviderBuilder::new()
+        .wallet(EthereumWallet::new(signer))
+        .connect_http(node.rpc_url());
 
-    let executor = evm_config.batch_executor(StateProviderDatabase::new(
-        LatestStateProviderRef::new(&provider),
-    ));
-    let execution_outcome = executor.execute_batch(&blocks)?;
+    let mut block_hashes = Vec::with_capacity(3);
+    let mut state_roots = Vec::with_capacity(3);
 
-    provider_rw.append_blocks_with_state(blocks, &execution_outcome, Default::default())?;
-    provider_rw.commit()?;
+    for i in 1..=3 {
+        for j in 1..=i {
+            let tx_request = TransactionRequest::default()
+                .to(Address::random())
+                .value(U256::from(j * 100));
+            let _pending_tx = provider.send_transaction(tx_request).await?;
+        }
+        let payload = node.advance_block().await?;
+        assert_eq!(payload.block().number(), i);
+        block_hashes.push(payload.block().hash());
+        state_roots.push(payload.block().state_root());
+    }
 
-    // TODO: build a new [`WitnessIndexer`] and call `extract_witness` for every `block` in `blocks`.
-    //
-    // The extracted witness when re-executed against `executor` must arrive at the same post-state
-    // as the state-root of `block`.
+    println!("block hashes = {block_hashes:#?}");
+    println!("state roots  = {state_roots:#?}");
 
     Ok(())
 }
