@@ -68,6 +68,7 @@ impl WitnessIndexerCliArgs {
             start_block: self.start_block,
             include_headers: self.include_headers,
             db: self.db.into(),
+            db_instance: None,
             pruner: self.pruner.map(|cli_args| cli_args.into_config(pruner_rx)),
         }
     }
@@ -89,6 +90,10 @@ pub struct WitnessIndexerConfig {
     include_headers: bool,
     /// Database configuration for the indexer.
     db: DatabaseConfig,
+    /// An optional pre-built database instance.
+    ///
+    /// If provided, this takes precedence over [`Self::db`] configuration.
+    db_instance: Option<Arc<dyn Database>>,
     /// Optional configuration for the indexer's pruner.
     pruner: Option<PrunerConfig>,
 }
@@ -118,6 +123,15 @@ impl WitnessIndexerConfig {
     /// policy][PruningPolicy::EventDriven].
     pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
         self.pruner = Some(PrunerConfig::event_driven(rx));
+        self
+    }
+
+    /// Set a pre-built database instance.
+    ///
+    /// When provided, this takes precedence over the database configuration,
+    /// allowing the database to be shared with other components like RPC extensions.
+    pub fn with_db(mut self, db: Arc<dyn Database>) -> Self {
+        self.db_instance = Some(db);
         self
     }
 }
@@ -153,7 +167,10 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         ctx: ExExContext<Node>,
         config: WitnessIndexerConfig,
     ) -> eyre::Result<Self> {
-        let db = config.db.build()?;
+        let db = match config.db_instance {
+            Some(db) => db,
+            None => config.db.build()?,
+        };
 
         let chain_tip = if let Some(number) = config.start_block {
             let hash = ctx
@@ -176,11 +193,6 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             pruner,
             include_headers: config.include_headers,
         })
-    }
-
-    /// Returns an arc'd reference to the indexer's [`Database`].
-    pub fn db(&self) -> Arc<dyn Database> {
-        Arc::clone(&self.db)
     }
 }
 
