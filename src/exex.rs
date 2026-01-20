@@ -29,14 +29,14 @@ use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnes
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
 use tokio::sync::mpsc;
 
-use crate::db::{Database, DatabaseCliArgs, DatabaseConfig};
+use crate::{
+    db::{Database, DatabaseConfig},
+    pruner::{Pruner, PrunerConfig},
+};
 
-mod pruner;
-pub use pruner::{Pruner, PrunerCliArgs, PrunerConfig};
-
-/// CLI arguments to configure the [`WitnessIndexer`].
-#[derive(Debug, Clone, clap::Args)]
-pub struct WitnessIndexerCliArgs {
+/// Configuration for the [`WitnessIndexer`].
+#[derive(Debug, Default, clap::Args)]
+pub struct WitnessIndexerConfig {
     /// An optional block number to start indexing from.
     ///
     /// If some, the latest block from database will be ignored and indexing will start from this
@@ -50,51 +50,16 @@ pub struct WitnessIndexerCliArgs {
     /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
     #[arg(long = "reth-witness-indexer.include-headers", default_value_t = false)]
     include_headers: bool,
-    /// CLI arguments to configure the indexer's database.
-    #[command(flatten)]
-    db: DatabaseCliArgs,
-    /// CLI arguments to configure an optional pruner for the indexer.
-    #[command(flatten)]
-    pruner: Option<PrunerCliArgs>,
-}
-
-impl WitnessIndexerCliArgs {
-    /// Consumes the CLI args and returns the indexer config.
-    pub fn into_config(
-        self,
-        pruner_rx: Option<mpsc::Receiver<BlockNumber>>,
-    ) -> WitnessIndexerConfig {
-        WitnessIndexerConfig {
-            start_block: self.start_block,
-            include_headers: self.include_headers,
-            db: self.db.into(),
-            db_instance: None,
-            pruner: self.pruner.map(|cli_args| cli_args.into_config(pruner_rx)),
-        }
-    }
-}
-
-/// Configuration for the [`WitnessIndexer`].
-#[derive(Debug, Default)]
-pub struct WitnessIndexerConfig {
-    /// An optional block number to start indexing from.
-    ///
-    /// If some, the latest block from database will be ignored and indexing will start from this
-    /// configured start block.
-    start_block: Option<BlockNumber>,
-    /// Boolean to indicate whether or not to include ancestor headers in the execution witness.
-    ///
-    /// For more information refer [these docs][ref].
-    ///
-    /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
-    include_headers: bool,
     /// Database configuration for the indexer.
+    #[command(flatten)]
     db: DatabaseConfig,
     /// An optional pre-built database instance.
     ///
     /// If provided, this takes precedence over [`Self::db`] configuration.
+    #[clap(skip)]
     db_instance: Option<Arc<dyn Database>>,
     /// Optional configuration for the indexer's pruner.
+    #[command(flatten)]
     pruner: Option<PrunerConfig>,
 }
 
@@ -153,15 +118,6 @@ pub struct WitnessIndexer<Node: FullNodeComponents> {
 }
 
 impl<Node: FullNodeComponents> WitnessIndexer<Node> {
-    /// Returns a new [`WitnessIndexer`] configured with the provided CLI arguments.
-    pub async fn new_with_cli_args(
-        ctx: ExExContext<Node>,
-        cli_args: WitnessIndexerCliArgs,
-        pruner_rx: Option<mpsc::Receiver<BlockNumber>>,
-    ) -> eyre::Result<Self> {
-        Self::new_with_config(ctx, cli_args.into_config(pruner_rx)).await
-    }
-
     /// Returns a new [`WitnessIndexer`] configured with the provided configuration.
     pub async fn new_with_config(
         ctx: ExExContext<Node>,
@@ -184,7 +140,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             db.get_latest_block().await?
         };
 
-        let pruner = config.pruner.map(|config| config.build()).transpose()?;
+        let pruner = config.pruner.map(|config| config.build());
 
         Ok(Self {
             ctx,

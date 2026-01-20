@@ -10,7 +10,7 @@ use reth_witness_indexer::{
         Database,
         test_utils::{create_num_hash, create_test_witness},
     },
-    exex::Pruner,
+    pruner::Pruner,
 };
 use tokio::sync::mpsc;
 

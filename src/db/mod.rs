@@ -10,41 +10,19 @@ use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
 
 mod codec;
+pub use codec::{MetaKey, MetaValue, WitnessValue};
 
-#[cfg(feature = "db-reth")]
 mod db_reth;
+pub use db_reth::{Db as RethDb, DbOptions as RethDbOptions};
 
 mod tables;
 
-pub use codec::{MetaKey, MetaValue, WitnessValue};
-
-#[cfg(feature = "db-reth")]
-pub use db_reth::{Db as RethDb, DbCliArgs as RethDbCliArgs, DbOptions as RethDbOptions};
-
-/// CLI arguments for configuring [`Database`].
-#[derive(Debug, Clone, clap::Args)]
-pub struct DatabaseCliArgs {
-    /// CLI args for reth-db.
-    #[cfg(feature = "db-reth")]
-    #[command(flatten)]
-    reth: RethDbCliArgs,
-}
-
-impl From<DatabaseCliArgs> for DatabaseConfig {
-    fn from(value: DatabaseCliArgs) -> Self {
-        Self {
-            #[cfg(feature = "db-reth")]
-            reth: Some(value.reth.into()),
-        }
-    }
-}
-
 /// Database configuration.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default, clap::Args)]
 pub struct DatabaseConfig {
     /// Configuration for reth-db.
-    #[cfg(feature = "db-reth")]
-    reth: Option<RethDbOptions>,
+    #[command(flatten)]
+    reth: RethDbOptions,
 }
 
 impl DatabaseConfig {
@@ -55,8 +33,7 @@ impl DatabaseConfig {
     /// - Consumes the [`DatabaseConfig`] by value.
     /// - Returns an boxed trait object behind Arc.
     pub fn build(self) -> Result<Arc<dyn Database>, DatabaseError> {
-        #[cfg(feature = "db-reth")]
-        let db = RethDb::new_with_opts(self.reth.unwrap_or_default())?;
+        let db = RethDb::new_with_opts(self.reth)?;
 
         Ok(Arc::new(db))
     }
@@ -69,11 +46,9 @@ pub enum DatabaseError {
     #[error("error during db initialization: {0}")]
     Init(String),
     /// Error from the underlying reth-db (MDBX) storage.
-    #[cfg(feature = "db-reth")]
     #[error(transparent)]
     RethDb(#[from] reth_db_api::DatabaseError),
     /// Error during serialization/deserialization of witness data.
-    #[cfg(feature = "db-reth")]
     #[error(transparent)]
     Postcard(#[from] postcard::Error),
 }

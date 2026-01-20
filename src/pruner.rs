@@ -1,3 +1,5 @@
+//! The module implements various pruning policies for the data stored by the indexer.
+
 use std::{sync::Arc, time::Duration};
 
 use alloy_primitives::BlockNumber;
@@ -5,66 +7,27 @@ use tokio::sync::mpsc;
 
 use crate::db::Database;
 
-/// The default interval to periodically prune witness database.
+/// The default interval (in seconds) to periodically prune witness database.
 const DEFAULT_PRUNING_INTERVAL: u64 = 3600;
 
 /// The default number of recent blocks to maintain witnesses for.
 const DEFAULT_PRUNING_N_RECENT: u64 = 256;
 
-/// CLI arguments to configure [`Pruner`].
-#[derive(Debug, Clone, clap::Args)]
-pub struct PrunerCliArgs {
-    /// Boolean to indicate whether or not to use events via [`mpsc::Receiver`] receiving block
-    /// numbers.
-    ///
-    /// Refer [`PruningPolicy::EventDriven`].
-    #[arg(
-        long = "reth-witness-indexer.pruner.use-events",
-        default_value_t = false
-    )]
-    use_events: bool,
-    /// The interval (in seconds) to periodically prune witness database.
-    #[arg(long = "reth-witness-indexer.pruner.interval", default_value_t = DEFAULT_PRUNING_INTERVAL)]
-    interval: u64,
-    /// The number of recent blocks for which we preserve witnesses in case [`PruningPolicy::Periodic`]
-    /// is used.
-    #[arg(long = "reth-witness-indexer.pruner.n_recent", default_value_t = DEFAULT_PRUNING_N_RECENT)]
-    n_recent: u64,
-}
-
-impl Default for PrunerCliArgs {
-    fn default() -> Self {
-        Self {
-            use_events: false,
-            interval: DEFAULT_PRUNING_INTERVAL,
-            n_recent: DEFAULT_PRUNING_N_RECENT,
-        }
-    }
-}
-
-impl PrunerCliArgs {
-    /// Consumes the CLI args and converts them into [`PrunerConfig`].
-    pub const fn into_config(self, rx: Option<mpsc::Receiver<BlockNumber>>) -> PrunerConfig {
-        PrunerConfig {
-            rx,
-            interval: self.interval,
-            n_recent: self.n_recent,
-        }
-    }
-}
-
 /// Configuration for the [`Pruner`].
-#[derive(Debug)]
+#[derive(Debug, clap::Args)]
 pub struct PrunerConfig {
     /// An optional receiver for the block number.
     ///
     /// Refer [`PruningPolicy::EventDriven`].
+    #[clap(skip)]
     rx: Option<mpsc::Receiver<BlockNumber>>,
-    /// The interval to periodically prune.
+    /// The interval duration (in seconds) to periodically prune.
     ///
     /// Refer [`PruningPolicy::Periodic`].
+    #[arg(long = "reth-witness-indexer.pruner.interval", default_value_t = DEFAULT_PRUNING_INTERVAL)]
     interval: u64,
     /// The number of recent blocks to preserve witnesses for in case of [`PruningPolicy::Periodic`].
+    #[arg(long = "reth-witness-indexer.pruner.n_recent", default_value_t = DEFAULT_PRUNING_N_RECENT)]
     n_recent: u64,
 }
 
@@ -97,21 +60,11 @@ impl PrunerConfig {
     }
 
     /// Consumes the config and builds the [Pruner].
-    pub fn build(self) -> eyre::Result<Pruner> {
-        if self.rx.is_none() {
-            return Ok(Pruner::periodic(
-                Duration::from_secs(self.interval),
-                self.n_recent,
-            ));
+    pub fn build(self) -> Pruner {
+        match self.rx {
+            Some(rx) => Pruner::event_driven(rx),
+            None => Pruner::periodic(Duration::from_secs(self.interval), self.n_recent),
         }
-
-        let Some(rx) = self.rx else {
-            return Err(eyre::eyre!(
-                "reth-witness-indexer.pruner.use_events=true requires a receiver"
-            ));
-        };
-
-        Ok(Pruner::event_driven(rx))
     }
 }
 

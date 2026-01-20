@@ -100,9 +100,9 @@ alloy-rlp = { version = "0.3", default-features = false }
 alloy-rpc-types-debug = { version = "1.1", default-features = false }
 
 # reth
-reth-db = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3", optional = true }
-reth-db-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3", optional = true }
-reth-db-common = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3", optional = true }
+reth-db = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-db-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-db-common = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-evm = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-exex = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
@@ -117,17 +117,14 @@ clap = "4"
 eyre = "0.6"
 futures-util = "0.3"
 jsonrpsee = { version = "0.26", features = ["server", "macros"] }
-postcard = { version = "1.1", default-features = false, features = ["alloc"], optional = true }
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 rand = { version = "0.9", optional = true }
 serde = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.0", default-features = false }
 
 [features]
-default = ["db-reth", "test-utils"]
-
-# database
-db-reth = ["reth-db", "reth-db-api", "reth-db-common", "postcard"]
+default = ["test-utils"]
 
 # test utilities
 test-utils = ["rand"]

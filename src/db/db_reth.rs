@@ -8,7 +8,7 @@ use std::{ops::RangeInclusive, path::PathBuf};
 use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
-use reth_db::{DatabaseEnv, mdbx::DatabaseArguments, mdbx::init_db_for};
+use reth_db::{ClientVersion, DatabaseEnv, mdbx::init_db_for};
 use reth_db_api::{
     cursor::{DbCursorRO, DbCursorRW},
     database::Database as RethDatabase,
@@ -31,36 +31,20 @@ pub struct Db {
     env: DatabaseEnv,
 }
 
-/// CLI args for configuring a [reth-db][reth_db] based [`Database`] for the witness indexer.
-#[derive(Debug, Clone, clap::Args)]
-pub struct DbCliArgs {
+/// Configuration options for opening a [`Db`].
+#[derive(Debug, clap::Args)]
+pub struct DbOptions {
     #[arg(long = "reth-witness-indexer.db.path")]
     path: PathBuf,
     #[command(flatten)]
     args: DatabaseArgs,
 }
 
-impl From<DbCliArgs> for DbOptions {
-    fn from(value: DbCliArgs) -> Self {
-        Self {
-            path: value.path,
-            args: value.args.database_args(),
-        }
-    }
-}
-
-/// Configuration options for opening a [`Db`].
-#[derive(Debug, Clone)]
-pub struct DbOptions {
-    path: PathBuf,
-    args: DatabaseArguments,
-}
-
 impl Default for DbOptions {
     fn default() -> Self {
         Self {
             path: PathBuf::from(DEFAULT_DB_PATH),
-            args: DatabaseArguments::default(),
+            args: DatabaseArgs::default(),
         }
     }
 }
@@ -70,7 +54,7 @@ impl DbOptions {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
-            args: DatabaseArguments::default(),
+            args: DatabaseArgs::default(),
         }
     }
 
@@ -81,7 +65,7 @@ impl DbOptions {
     }
 
     /// Sets custom database arguments.
-    pub fn with_args(mut self, args: DatabaseArguments) -> Self {
+    pub const fn with_args(mut self, args: DatabaseArgs) -> Self {
         self.args = args;
         self
     }
@@ -95,8 +79,11 @@ impl Db {
 
     /// Opens the database with custom options.
     pub fn new_with_opts(opts: DbOptions) -> Result<Self, DatabaseError> {
-        let env = init_db_for::<_, Tables>(&opts.path, opts.args)
-            .map_err(|e| DatabaseError::Init(e.to_string()))?;
+        let env = init_db_for::<_, Tables>(
+            &opts.path,
+            opts.args.get_database_args(ClientVersion::default()),
+        )
+        .map_err(|e| DatabaseError::Init(e.to_string()))?;
 
         Ok(Self { env })
     }

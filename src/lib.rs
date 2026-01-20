@@ -18,10 +18,6 @@
 //! - [`exex`]: The core [`WitnessIndexer`](exex::WitnessIndexer) `ExEx` and pruning logic
 //! - [`rpc`]: JSON-RPC API for retrieving indexed witnesses
 //!
-//! ## Features
-//!
-//! - `db-reth` (default): Persistent storage using [reth-db][reth_db].
-//!
 //! [execution witnesses]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html
 //! [exex]: https://reth.rs/exex/overview
 
@@ -30,5 +26,7 @@ pub mod db;
 pub mod error;
 
 pub mod exex;
+
+pub mod pruner;
 
 pub mod rpc;
