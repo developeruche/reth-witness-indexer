@@ -21,6 +21,7 @@ use alloy_primitives::BlockHash;
 use alloy_rpc_types_debug::ExecutionWitness;
 use jsonrpsee::{core::RpcResult, proc_macros::rpc};
 use reth_storage_api::BlockNumReader;
+use reth_tracing::tracing::{debug, error};
 
 use crate::{
     db::Database,
@@ -72,7 +73,10 @@ where
         &self,
         block: BlockNumberOrTag,
     ) -> RpcResult<ExecutionWitness> {
+        debug!(target: "reth-witness-indexer::rpc", ?block, "indexed_witnessByNumber request");
+
         let BlockNumberOrTag::Number(number) = block else {
+            error!(target: "reth-witness-indexer::rpc", "block tag not supported");
             return Err(Error::TagNotSupported.into());
         };
 
@@ -84,12 +88,16 @@ where
     }
 
     async fn indexed_witness_by_block_hash(&self, hash: BlockHash) -> RpcResult<ExecutionWitness> {
+        debug!(target: "reth-witness-indexer::rpc", %hash, "indexed_witnessByBlockHash request");
+
         // Use the provider to get the block number for the provided block hash.
         let number = self
             .provider
             .block_number(hash)
             .map_err(Error::Provider)?
             .ok_or(Error::WitnessNotFound(BlockNumberOrHash::Hash(hash)))?;
+
+        debug!(target: "reth-witness-indexer::rpc", %hash, block_number = number, "resolved block hash to number");
 
         // Query by number
         self.db

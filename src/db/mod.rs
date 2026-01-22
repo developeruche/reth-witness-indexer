@@ -22,7 +22,7 @@ mod tables;
 pub struct DatabaseConfig {
     /// Configuration for reth-db.
     #[command(flatten)]
-    reth: RethDbOptions,
+    pub reth: RethDbOptions,
 }
 
 impl DatabaseConfig {

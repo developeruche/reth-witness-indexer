@@ -37,7 +37,7 @@ impl TableSet for WitnessIndexerTablesWithVersionHistory {
             .iter()
             .map(|t| Box::new(*t) as Box<dyn TableInfo>);
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-utils"))]
         {
             Box::new(
                 witness_indexer_tables
@@ -47,7 +47,7 @@ impl TableSet for WitnessIndexerTablesWithVersionHistory {
             )
         }
 
-        #[cfg(not(test))]
+        #[cfg(all(not(test), not(feature = "test-utils")))]
         Box::new(witness_indexer_tables)
     }
 }

@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy_primitives::BlockNumber;
 use reth_tasks::shutdown::Shutdown;
-use reth_tracing::tracing::{debug, error};
+use reth_tracing::tracing::{debug, error, info};
 use tokio::sync::mpsc;
 
 use crate::db::{Database, DatabaseError};
@@ -177,9 +177,22 @@ impl Pruner {
         block_number: BlockNumber,
     ) -> Result<(), DatabaseError> {
         if *oldest <= block_number {
+            info!(
+                target: "reth-witness-indexer::pruner",
+                from_block = *oldest,
+                to_block = block_number,
+                "pruning witnesses (event-driven)"
+            );
             db.delete_range(*oldest..=block_number).await?;
             *oldest = block_number.saturating_add(1);
             db.update_oldest_block(*oldest).await?;
+        } else {
+            debug!(
+                target: "reth-witness-indexer::pruner",
+                oldest_block = *oldest,
+                requested_block = block_number,
+                "skipping prune, oldest block already past requested"
+            );
         }
         Ok(())
     }
@@ -193,9 +206,25 @@ impl Pruner {
         let latest = db.get_latest_block().await?.number;
         let prune_up_to = latest.saturating_sub(n_recent);
         if *oldest < prune_up_to {
+            info!(
+                target: "reth-witness-indexer::pruner",
+                from_block = *oldest,
+                to_block = prune_up_to,
+                latest_block = latest,
+                n_recent,
+                "pruning witnesses (periodic)"
+            );
             db.delete_range(*oldest..=prune_up_to).await?;
             *oldest = prune_up_to.saturating_add(1);
             db.update_oldest_block(*oldest).await?;
+        } else {
+            debug!(
+                target: "reth-witness-indexer::pruner",
+                oldest_block = *oldest,
+                prune_up_to,
+                latest_block = latest,
+                "skipping periodic prune, nothing to prune"
+            );
         }
         Ok(())
     }

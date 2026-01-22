@@ -27,6 +27,7 @@ use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes}
 use reth_node_core::primitives::RecoveredBlock;
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
+use reth_tracing::tracing::{debug, info, trace};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -160,6 +161,13 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// 2. Spawns the pruner task if configured
     /// 3. Enters the main loop processing commit/revert notifications
     pub async fn run(mut self) -> eyre::Result<()> {
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "starting witness indexer"
+        );
+
         if self.chain_tip.number > 0 {
             self.ctx
                 .events
@@ -204,7 +212,15 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
-        self.db.delete_range(chain.range()).await?;
+        let range = chain.range();
+        info!(
+            target: "reth-witness-indexer::exex",
+            start_block = range.start(),
+            end_block = range.end(),
+            "handling chain revert"
+        );
+
+        self.db.delete_range(range).await?;
 
         let first_reverted = chain
             .headers()
@@ -216,6 +232,13 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         };
         self.db.update_latest_block(self.chain_tip).await?;
 
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "chain tip updated after revert"
+        );
+
         Ok(())
     }
 
@@ -224,12 +247,33 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
+        let range = chain.range();
+        info!(
+            target: "reth-witness-indexer::exex",
+            start_block = range.start(),
+            end_block = range.end(),
+            "handling chain commit"
+        );
+
         for block in chain.blocks_iter() {
+            debug!(
+                target: "reth-witness-indexer::exex",
+                block_number = block.number(),
+                block_hash = %block.hash(),
+                "extracting witness for block"
+            );
             let witness = self.extract_witness(block).await?;
             self.db.insert(block.num_hash(), witness).await?;
         }
         self.chain_tip = chain.tip().num_hash();
         self.db.update_latest_block(self.chain_tip).await?;
+
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "chain tip updated after commit"
+        );
 
         Ok(())
     }
@@ -272,11 +316,18 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         //
         // [EIP-2935]: https://eips.ethereum.org/EIPS/eip-2935.
         let headers = if self.include_headers {
+            let parent = block.number().saturating_sub(1);
             let smallest = match lowest_block_number {
                 Some(smallest) => smallest,
-                None => block.number().saturating_sub(1),
+                None => parent,
             };
-            let range = smallest..block.number();
+            let range = smallest..=parent;
+            trace!(
+                target: "reth-witness-indexer::exex",
+                smallest_block = range.start(),
+                largest_block = range.end(),
+                "fetching ancestral headers for witness"
+            );
             self.ctx
                 .components
                 .provider()

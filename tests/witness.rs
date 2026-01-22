@@ -21,7 +21,7 @@ use reth_provider::providers::BlockchainProvider;
 use reth_rpc_server_types::RpcModuleSelection;
 use reth_tasks::TaskManager;
 use reth_witness_indexer::{
-    db::DatabaseConfig,
+    db::{DatabaseConfig, RethDbOptions},
     exex::{WitnessIndexer, WitnessIndexerConfig},
     rpc::{IndexedWitnessRpcApiServer, WitnessServiceRpc},
 };
@@ -95,7 +95,9 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         );
 
     // Build the database to share between ExEx and RPC extension.
-    let db = DatabaseConfig::default().build()?;
+    let tempdir = tempfile::tempdir()?;
+    let reth_db_opts = RethDbOptions::default().with_path(tempdir.path());
+    let db = DatabaseConfig { reth: reth_db_opts }.build()?;
 
     // Clone db for exex closure.
     let db_for_exex = Arc::clone(&db);
@@ -114,6 +116,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         .install_exex("my-exex", |ctx| async move {
             let config = WitnessIndexerConfig::default()
                 .with_headers(true)
+                .with_start_block(0)
                 .with_db(db_for_exex);
             let witness_indexer = WitnessIndexer::new_with_config(ctx, config).await?;
             Ok(witness_indexer.run())
@@ -186,10 +189,15 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         )?;
     }
 
+    drop(db);
+    drop(tempdir);
+
     Ok(())
 }
 
 #[tokio::test]
 async fn test_extract_witness_eth() -> eyre::Result<()> {
+    reth_tracing::init_test_tracing();
+
     test_extract_witness::<EthPrimitives>().await
 }
