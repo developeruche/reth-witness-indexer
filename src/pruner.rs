@@ -3,9 +3,11 @@
 use std::{sync::Arc, time::Duration};
 
 use alloy_primitives::BlockNumber;
+use reth_tasks::shutdown::Shutdown;
+use reth_tracing::tracing::{debug, error};
 use tokio::sync::mpsc;
 
-use crate::db::Database;
+use crate::db::{Database, DatabaseError};
 
 /// The default interval (in seconds) to periodically prune witness database.
 const DEFAULT_PRUNING_INTERVAL: u64 = 3600;
@@ -110,32 +112,91 @@ impl Pruner {
 }
 
 impl Pruner {
-    /// Runs the pruner until the policy terminates (e.g., channel closes for [`PruningPolicy::EventDriven`]).
-    pub async fn run(self, db: Arc<dyn Database>) -> eyre::Result<()> {
-        let mut oldest = db.get_oldest_block().await?;
+    /// Runs the pruner until the shutdown signal is received.
+    ///
+    /// Errors during pruning are logged rather than propagated.
+    pub async fn run_until_shutdown(mut self, db: Arc<dyn Database>, shutdown: Shutdown) {
+        let mut oldest = match db.get_oldest_block().await {
+            Ok(oldest) => oldest,
+            Err(e) => {
+                error!(target: "reth-witness-indexer::pruner", %e, "failed to get oldest block");
+                return;
+            }
+        };
 
         match self.policy {
-            PruningPolicy::EventDriven { mut rx } => {
-                while let Some(block_number) = rx.recv().await {
-                    if oldest <= block_number {
-                        db.delete_range(oldest..=block_number).await?;
-                        oldest = block_number.saturating_add(1);
-                        db.update_oldest_block(oldest).await?;
+            PruningPolicy::EventDriven { ref mut rx } => {
+                tokio::pin!(shutdown);
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown => {
+                            debug!(target: "reth-witness-indexer::pruner", "shutdown signal received");
+                            break;
+                        }
+                        block_number = rx.recv() => {
+                            match block_number {
+                                Some(bn) => {
+                                    if let Err(e) = Self::prune_up_to_block(&db, &mut oldest, bn).await {
+                                        error!(target: "reth-witness-indexer::pruner", %e, block_number = bn, "prune failed");
+                                    }
+                                }
+                                None => {
+                                    debug!(target: "reth-witness-indexer::pruner", "channel closed");
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
             }
-            PruningPolicy::Periodic { interval, n_recent } => loop {
-                tokio::time::sleep(interval).await;
-                let latest = db.get_latest_block().await?.number;
-                let prune_up_to = latest.saturating_sub(n_recent);
-                if oldest < prune_up_to {
-                    db.delete_range(oldest..=prune_up_to).await?;
-                    oldest = prune_up_to.saturating_add(1);
-                    db.update_oldest_block(oldest).await?;
+            PruningPolicy::Periodic { interval, n_recent } => {
+                tokio::pin!(shutdown);
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown => {
+                            debug!(target: "reth-witness-indexer::pruner", "shutdown signal received");
+                            break;
+                        }
+                        _ = tokio::time::sleep(interval) => {
+                            if let Err(e) = Self::prune_periodic_cycle(&db, &mut oldest, n_recent).await {
+                                error!(target: "reth-witness-indexer::pruner", %e, "periodic prune failed");
+                            }
+                        }
+                    }
                 }
-            },
+            }
         }
+    }
 
+    /// Processes a single event-driven prune request.
+    async fn prune_up_to_block(
+        db: &Arc<dyn Database>,
+        oldest: &mut BlockNumber,
+        block_number: BlockNumber,
+    ) -> Result<(), DatabaseError> {
+        if *oldest <= block_number {
+            db.delete_range(*oldest..=block_number).await?;
+            *oldest = block_number.saturating_add(1);
+            db.update_oldest_block(*oldest).await?;
+        }
+        Ok(())
+    }
+
+    /// Performs a single periodic pruning cycle.
+    async fn prune_periodic_cycle(
+        db: &Arc<dyn Database>,
+        oldest: &mut BlockNumber,
+        n_recent: u64,
+    ) -> Result<(), DatabaseError> {
+        let latest = db.get_latest_block().await?.number;
+        let prune_up_to = latest.saturating_sub(n_recent);
+        if *oldest < prune_up_to {
+            db.delete_range(*oldest..=prune_up_to).await?;
+            *oldest = prune_up_to.saturating_add(1);
+            db.update_oldest_block(*oldest).await?;
+        }
         Ok(())
     }
 }

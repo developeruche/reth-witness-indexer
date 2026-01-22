@@ -5,6 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use alloy_eips::BlockNumHash;
+use reth_tasks::shutdown::signal;
 use reth_witness_indexer::{
     db::{
         Database,
@@ -52,7 +53,8 @@ async fn test_event_driven_pruning() -> eyre::Result<()> {
 
     // Spawn pruner
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send prune signal for block 5
     tx.send(5).await?;
@@ -69,9 +71,9 @@ async fn test_event_driven_pruning() -> eyre::Result<()> {
         assert!(db.has_witness(num), "Block {num} should be preserved");
     }
 
-    // Close channel to stop pruner
-    drop(tx);
-    pruner_handle.abort();
+    // Send shutdown signal to stop pruner
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }
@@ -90,7 +92,8 @@ async fn test_event_driven_no_op() -> eyre::Result<()> {
     let pruner = Pruner::event_driven(rx);
 
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send prune signal for block 3 (below oldest=5)
     tx.send(3).await?;
@@ -101,8 +104,8 @@ async fn test_event_driven_no_op() -> eyre::Result<()> {
     assert!(db.has_witness(5));
     assert_eq!(db.get_oldest_block().await?, 5);
 
-    drop(tx);
-    pruner_handle.abort();
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }
@@ -123,7 +126,8 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
     let pruner = Pruner::event_driven(rx);
 
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send multiple prune signals
     //
@@ -151,8 +155,8 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
     assert_eq!(db.witness_count(), 5);
     assert_eq!(db.get_oldest_block().await?, 16);
 
-    drop(tx);
-    pruner_handle.abort();
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }
@@ -175,7 +179,8 @@ async fn test_periodic_pruning_keeps_n_recent() -> eyre::Result<()> {
     let pruner = Pruner::periodic(Duration::from_millis(10), 10);
 
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the pruner to execute (slightly longer than the interval)
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -187,8 +192,9 @@ async fn test_periodic_pruning_keeps_n_recent() -> eyre::Result<()> {
     assert!(db.has_witness(100), "Block 100 should remain");
     assert_eq!(db.witness_count(), 10);
 
-    // Abort the pruner (it runs forever)
-    pruner_handle.abort();
+    // Send shutdown signal to stop pruner
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }
@@ -206,7 +212,8 @@ async fn test_periodic_pruning_no_op() -> eyre::Result<()> {
     let pruner = Pruner::periodic(Duration::from_millis(10), 10);
 
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the pruner to execute
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -215,7 +222,8 @@ async fn test_periodic_pruning_no_op() -> eyre::Result<()> {
     assert_eq!(db.witness_count(), 5);
     assert_eq!(db.get_oldest_block().await?, 1);
 
-    pruner_handle.abort();
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }
@@ -236,7 +244,8 @@ async fn test_periodic_pruning_multiple_intervals() -> eyre::Result<()> {
     let pruner = Pruner::periodic(Duration::from_millis(20), 30);
 
     let db_clone = Arc::clone(&db);
-    let pruner_handle = tokio::spawn(async move { pruner.run(db_clone).await });
+    let (shutdown_trigger, shutdown) = signal();
+    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the first prune
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -257,7 +266,8 @@ async fn test_periodic_pruning_multiple_intervals() -> eyre::Result<()> {
     assert_eq!(db.witness_count(), 30);
     assert_eq!(db.get_oldest_block().await?, 81);
 
-    pruner_handle.abort();
+    drop(shutdown_trigger);
+    let _ = pruner_handle.await;
 
     Ok(())
 }

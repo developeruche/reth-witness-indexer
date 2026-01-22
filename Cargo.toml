@@ -110,6 +110,8 @@ reth-node-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-node-core = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-revm = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3", default-features = false, features = ["witness"] }
 reth-storage-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-tasks = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
+reth-tracing = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 
 # misc
 async-trait = "0.1"
@@ -153,7 +155,6 @@ reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-rpc = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-rpc-server-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-stateless = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
-reth-tasks = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 reth-testing-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v1.9.3" }
 
 # misc

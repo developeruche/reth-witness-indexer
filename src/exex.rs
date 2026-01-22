@@ -160,12 +160,6 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// 2. Spawns the pruner task if configured
     /// 3. Enters the main loop processing commit/revert notifications
     pub async fn run(mut self) -> eyre::Result<()> {
-        // Start indexing (in the following order) from:
-        // - `chain_tip` if configured
-        // - DB recovered chain tip
-        if self.chain_tip == BlockNumHash::default() {
-            self.chain_tip = self.db.get_latest_block().await?;
-        }
         if self.chain_tip.number > 0 {
             self.ctx
                 .events
@@ -175,11 +169,12 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 
-            self.ctx.components.task_executor().spawn(async move {
-                if let Err(e) = pruner.run(db).await {
-                    println!("pruner err={e}");
-                }
-            });
+            self.ctx.components.task_executor().spawn_critical_with_shutdown_signal(
+                "witness-indexer-pruner",
+                |shutdown| async move {
+                    pruner.run_until_shutdown(db, shutdown).await;
+                },
+            );
         }
 
         while let Some(notification) = self.ctx.notifications.try_next().await? {
