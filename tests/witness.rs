@@ -155,7 +155,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         blocks.push(block);
     }
 
-    for block in blocks.into_iter().skip(1) {
+    for block in blocks {
         let witness_by_block_number = provider
             .raw_request::<(BlockNumberOrTag,), ExecutionWitness>(
                 "indexed_witnessByNumber".into(),
