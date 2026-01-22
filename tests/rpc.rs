@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use alloy_eips::BlockNumberOrTag;
 use alloy_primitives::BlockHash;
-use reth_witness_indexer::{
+use reth_witness_indexer_lib::{
     db::{
         Database,
         test_utils::{create_num_hash, create_test_witness},

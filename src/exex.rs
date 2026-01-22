@@ -36,7 +36,7 @@ use crate::{
 };
 
 /// Configuration for the [`WitnessIndexer`].
-#[derive(Debug, Default, clap::Args)]
+#[derive(Debug, Default, clap::Parser)]
 pub struct WitnessIndexerConfig {
     /// An optional block number to start indexing from.
     ///

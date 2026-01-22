@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy_eips::BlockNumHash;
 use reth_tasks::shutdown::signal;
-use reth_witness_indexer::{
+use reth_witness_indexer_lib::{
     db::{
         Database,
         test_utils::{create_num_hash, create_test_witness},
