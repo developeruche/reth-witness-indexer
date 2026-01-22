@@ -54,7 +54,8 @@ async fn test_event_driven_pruning() -> eyre::Result<()> {
     // Spawn pruner
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send prune signal for block 5
     tx.send(5).await?;
@@ -93,7 +94,8 @@ async fn test_event_driven_no_op() -> eyre::Result<()> {
 
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send prune signal for block 3 (below oldest=5)
     tx.send(3).await?;
@@ -127,7 +129,8 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
 
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Send multiple prune signals
     //
@@ -180,7 +183,8 @@ async fn test_periodic_pruning_keeps_n_recent() -> eyre::Result<()> {
 
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the pruner to execute (slightly longer than the interval)
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -213,7 +217,8 @@ async fn test_periodic_pruning_no_op() -> eyre::Result<()> {
 
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the pruner to execute
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -245,7 +250,8 @@ async fn test_periodic_pruning_multiple_intervals() -> eyre::Result<()> {
 
     let db_clone = Arc::clone(&db);
     let (shutdown_trigger, shutdown) = signal();
-    let pruner_handle = tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
+    let pruner_handle =
+        tokio::spawn(async move { pruner.run_until_shutdown(db_clone, shutdown).await });
 
     // Wait for the first prune
     tokio::time::sleep(Duration::from_millis(50)).await;

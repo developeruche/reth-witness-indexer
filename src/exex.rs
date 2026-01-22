@@ -169,12 +169,15 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 
-            self.ctx.components.task_executor().spawn_critical_with_shutdown_signal(
-                "witness-indexer-pruner",
-                |shutdown| async move {
-                    pruner.run_until_shutdown(db, shutdown).await;
-                },
-            );
+            self.ctx
+                .components
+                .task_executor()
+                .spawn_critical_with_shutdown_signal(
+                    "witness-indexer-pruner",
+                    |shutdown| async move {
+                        pruner.run_until_shutdown(db, shutdown).await;
+                    },
+                );
         }
 
         while let Some(notification) = self.ctx.notifications.try_next().await? {
