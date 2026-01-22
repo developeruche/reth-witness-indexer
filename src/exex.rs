@@ -76,14 +76,14 @@ impl WitnessIndexerConfig {
     }
 
     /// Configure the indexer's [`Pruner`] with the [periodic
-    /// policy][PruningPolicy::Periodic].
+    /// policy][crate::pruner::PruningPolicy::Periodic].
     pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
         self.pruner = Some(PrunerConfig::periodic(interval, n_recent));
         self
     }
 
     /// Configure the indexer's [`Pruner`] with the [event-driven
-    /// policy][PruningPolicy::EventDriven].
+    /// policy][crate::pruner::PruningPolicy::EventDriven].
     pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
         self.pruner = Some(PrunerConfig::event_driven(rx));
         self

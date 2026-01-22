@@ -13,10 +13,11 @@
 //!
 //! ## Modules
 //!
-//! - [`db`]: Database trait and implementations (default: reth-db)
-//! - [`error`]: Error types for RPC operations
-//! - [`exex`]: The core [`WitnessIndexer`](exex::WitnessIndexer) `ExEx` and pruning logic
-//! - [`rpc`]: JSON-RPC API for retrieving indexed witnesses
+//! - [`db`]: Database trait and implementations (default: reth-db).
+//! - [`error`]: Error types for RPC operations.
+//! - [`exex`]: The core [`WitnessIndexer`](exex::WitnessIndexer) `ExEx`.
+//! - [`pruner`]: Implementation for various pruning policies.
+//! - [`rpc`]: JSON-RPC API for retrieving indexed witnesses.
 //!
 //! [execution witnesses]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html
 //! [exex]: https://reth.rs/exex/overview

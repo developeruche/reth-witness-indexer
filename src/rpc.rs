@@ -10,7 +10,7 @@
 //!
 //! ## Architecture
 //!
-//! Hash-based lookups use reth's [`HeaderProvider`] to convert block hash to block number,
+//! Hash-based lookups use reth's [`reth_storage_api::HeaderProvider`] to convert block hash to block number,
 //! then query the witness database by number. This eliminates the need for a separate
 //! hash-to-witness index in the database.
 

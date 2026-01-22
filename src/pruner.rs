@@ -72,7 +72,7 @@ impl PrunerConfig {
 
 /// Strategy for pruning old witnesses from the database.
 #[derive(Debug)]
-pub(super) enum PruningPolicy {
+pub enum PruningPolicy {
     /// Prunes witnesses up to the block number received on the channel.
     ///
     /// Useful for zk-rollups where pruning is triggered when state is finalized on L1.
