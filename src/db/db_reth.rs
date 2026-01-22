@@ -8,7 +8,7 @@ use std::{ops::RangeInclusive, path::PathBuf};
 use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
-use reth_db::{ClientVersion, DatabaseEnv, mdbx::init_db_for};
+use reth_db::{DatabaseEnv, mdbx::init_db_for};
 use reth_db_api::{
     cursor::{DbCursorRO, DbCursorRW},
     database::Database as RethDatabase,
@@ -19,7 +19,7 @@ use reth_node_core::args::DatabaseArgs;
 use super::{
     Database, DatabaseError,
     codec::{MetaKey, MetaValue, WitnessValue},
-    tables::{ExecutionWitnesses, Tables, WitnessMetadata},
+    tables::{ExecutionWitnesses, WitnessIndexerTablesWithVersionHistory, WitnessMetadata},
 };
 
 /// Default filesystem path for the witness database.
@@ -79,9 +79,9 @@ impl Db {
 
     /// Opens the database with custom options.
     pub fn new_with_opts(opts: DbOptions) -> Result<Self, DatabaseError> {
-        let env = init_db_for::<_, Tables>(
+        let env = init_db_for::<_, WitnessIndexerTablesWithVersionHistory>(
             &opts.path,
-            opts.args.get_database_args(ClientVersion::default()),
+            opts.args.database_args(),
         )
         .map_err(|e| DatabaseError::Init(e.to_string()))?;
 

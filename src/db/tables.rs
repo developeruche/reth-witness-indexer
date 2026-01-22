@@ -28,3 +28,26 @@ tables! {
         type Value = WitnessValue;
     }
 }
+
+pub(super) struct WitnessIndexerTablesWithVersionHistory;
+
+impl TableSet for WitnessIndexerTablesWithVersionHistory {
+    fn tables() -> Box<dyn Iterator<Item = Box<dyn TableInfo>>> {
+        let witness_indexer_tables = Tables::ALL
+            .iter()
+            .map(|t| Box::new(*t) as Box<dyn TableInfo>);
+
+        #[cfg(test)]
+        {
+            Box::new(
+                witness_indexer_tables
+                    .chain(std::iter::once(
+                        Box::new(reth_db_api::Tables::VersionHistory) as Box<dyn TableInfo>,
+                    )),
+            )
+        }
+
+        #[cfg(not(test))]
+        Box::new(witness_indexer_tables)
+    }
+}
