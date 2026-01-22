@@ -3,7 +3,7 @@
 //! This module provides the [`Database`] trait that defines the storage interface,
 //! backed by reth-db (MDBX) for persistent storage.
 
-use std::{ops::RangeInclusive, sync::Arc};
+use std::ops::RangeInclusive;
 
 use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
@@ -13,31 +13,9 @@ mod codec;
 pub use codec::{MetaKey, MetaValue, WitnessValue};
 
 mod db_reth;
-pub use db_reth::{Db as RethDb, DbOptions as RethDbOptions};
+pub use db_reth::Db as RethDb;
 
 mod tables;
-
-/// Database configuration.
-#[derive(Debug, Default, clap::Args)]
-pub struct DatabaseConfig {
-    /// Configuration for reth-db.
-    #[command(flatten)]
-    pub reth: RethDbOptions,
-}
-
-impl DatabaseConfig {
-    /// Builds and returns a thread-safe handle to the constructed database.
-    ///
-    /// # Details:
-    ///
-    /// - Consumes the [`DatabaseConfig`] by value.
-    /// - Returns an boxed trait object behind Arc.
-    pub fn build(self) -> Result<Arc<dyn Database>, DatabaseError> {
-        let db = RethDb::new_with_opts(self.reth)?;
-
-        Ok(Arc::new(db))
-    }
-}
 
 /// Errors that can occur during database operations.
 #[derive(Debug, thiserror::Error)]

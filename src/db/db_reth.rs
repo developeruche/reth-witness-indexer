@@ -8,13 +8,15 @@ use std::{ops::RangeInclusive, path::PathBuf};
 use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
-use reth_db::{DatabaseEnv, mdbx::init_db_for};
+use reth_db::{
+    DatabaseEnv,
+    mdbx::{DatabaseArguments, init_db_for},
+};
 use reth_db_api::{
     cursor::{DbCursorRO, DbCursorRW},
     database::Database as RethDatabase,
     transaction::{DbTx, DbTxMut},
 };
-use reth_node_core::args::DatabaseArgs;
 
 use super::{
     Database, DatabaseError,
@@ -22,68 +24,22 @@ use super::{
     tables::{ExecutionWitnesses, WitnessIndexerTablesWithVersionHistory, WitnessMetadata},
 };
 
-/// Default filesystem path for the witness database.
-const DEFAULT_DB_PATH: &str = "./witness-indexer-db";
-
 /// reth-db (MDBX) backed witness storage.
 #[derive(Debug)]
 pub struct Db {
     env: DatabaseEnv,
 }
 
-/// Configuration options for opening a [`Db`].
-#[derive(Debug, clap::Args)]
-pub struct DbOptions {
-    #[arg(long = "reth-witness-indexer.db.path")]
-    path: PathBuf,
-    #[command(flatten)]
-    args: DatabaseArgs,
-}
-
-impl Default for DbOptions {
-    fn default() -> Self {
-        Self {
-            path: PathBuf::from(DEFAULT_DB_PATH),
-            args: DatabaseArgs::default(),
-        }
-    }
-}
-
-impl DbOptions {
-    /// Creates new options with the given path.
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            args: DatabaseArgs::default(),
-        }
-    }
-
-    /// Sets the filesystem path for the database.
-    pub fn with_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.path = path.into();
-        self
-    }
-
-    /// Sets custom database arguments.
-    pub const fn with_args(mut self, args: DatabaseArgs) -> Self {
-        self.args = args;
-        self
-    }
-}
-
 impl Db {
-    /// Opens the database at the default path ([`DEFAULT_DB_PATH`]).
-    pub fn new() -> Result<Self, DatabaseError> {
-        Self::new_with_opts(DbOptions::default())
-    }
-
-    /// Opens the database with custom options.
-    pub fn new_with_opts(opts: DbOptions) -> Result<Self, DatabaseError> {
-        let env = init_db_for::<_, WitnessIndexerTablesWithVersionHistory>(
-            &opts.path,
-            opts.args.database_args(),
-        )
-        .map_err(|e| DatabaseError::Init(e.to_string()))?;
+    /// Creates new tables required by the witness indexer under the db path.
+    ///
+    /// Returns a wrapper around [`DatabaseEnv`].
+    pub fn new_with_opts(
+        path: impl Into<PathBuf>,
+        args: DatabaseArguments,
+    ) -> Result<Self, DatabaseError> {
+        let env = init_db_for::<_, WitnessIndexerTablesWithVersionHistory>(path.into(), args)
+            .map_err(|e| DatabaseError::Init(e.to_string()))?;
 
         Ok(Self { env })
     }
@@ -176,15 +132,16 @@ mod tests {
 
     /// Creates a temporary database for testing.
     fn create_test_db() -> eyre::Result<(Db, tempfile::TempDir)> {
-        let temp_dir = tempfile::tempdir()?;
-        let opts = DbOptions::new(temp_dir.path());
-        let db = Db::new_with_opts(opts)?;
-        Ok((db, temp_dir))
+        let tempdir = tempfile::tempdir()?;
+        let db_path = tempdir.path();
+        let db_args = DatabaseArguments::default();
+        let db = Db::new_with_opts(db_path, db_args)?;
+        Ok((db, tempdir))
     }
 
     #[tokio::test]
     async fn test_insert_and_get_by_number() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
         let num_hash = create_num_hash(42);
         let witness = create_test_witness()?;
 
@@ -199,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_nonexistent_by_number() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
 
         let result = db.get_by_number(999).await?;
         assert!(result.is_none());
@@ -209,7 +166,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_and_get_latest_block() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
 
         // Initially default
         let initial = db.get_latest_block().await?;
@@ -228,7 +185,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_and_get_oldest_block() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
 
         // Initially default
         let initial = db.get_oldest_block().await?;
@@ -245,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_single() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
         let num_hash = create_num_hash(10);
         let witness = create_test_witness()?;
 
@@ -265,7 +222,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_range() -> eyre::Result<()> {
-        let (db, _temp_dir) = create_test_db()?;
+        let (db, _tempdir) = create_test_db()?;
 
         // Insert blocks 1-5
         for i in 1..=5 {
@@ -290,14 +247,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_persistence() -> eyre::Result<()> {
-        let temp_dir = tempfile::tempdir()?;
+        let tempdir = tempfile::tempdir()?;
         let num_hash = create_num_hash(42);
         let witness = create_test_witness()?;
 
         // Insert data and close
         {
-            let opts = DbOptions::new(temp_dir.path());
-            let db = Db::new_with_opts(opts)?;
+            let db_path = tempdir.path();
+            let db_args = DatabaseArguments::default();
+            let db = Db::new_with_opts(db_path, db_args)?;
             db.insert(num_hash, witness.clone()).await?;
             db.update_latest_block(num_hash).await?;
             db.update_oldest_block(10).await?;
@@ -305,8 +263,9 @@ mod tests {
 
         // Reopen and verify data persisted
         {
-            let opts = DbOptions::new(temp_dir.path());
-            let db = Db::new_with_opts(opts)?;
+            let db_path = tempdir.path();
+            let db_args = DatabaseArguments::default();
+            let db = Db::new_with_opts(db_path, db_args)?;
 
             let retrieved = db.get_by_number(num_hash.number).await?;
             assert!(retrieved.is_some());

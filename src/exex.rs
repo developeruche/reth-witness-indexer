@@ -31,7 +31,7 @@ use reth_tracing::tracing::{debug, info, trace};
 use tokio::sync::mpsc;
 
 use crate::{
-    db::{Database, DatabaseConfig},
+    db::Database,
     pruner::{Pruner, PrunerConfig},
 };
 
@@ -51,14 +51,11 @@ pub struct WitnessIndexerConfig {
     /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
     #[arg(long = "reth-witness-indexer.include-headers", default_value_t = false)]
     include_headers: bool,
-    /// Database configuration for the indexer.
-    #[command(flatten)]
-    db: DatabaseConfig,
     /// An optional pre-built database instance.
     ///
     /// If provided, this takes precedence over [`Self::db`] configuration.
     #[clap(skip)]
-    db_instance: Option<Arc<dyn Database>>,
+    db: Option<Arc<dyn Database>>,
     /// Optional configuration for the indexer's pruner.
     #[command(flatten)]
     pruner: Option<PrunerConfig>,
@@ -97,7 +94,7 @@ impl WitnessIndexerConfig {
     /// When provided, this takes precedence over the database configuration,
     /// allowing the database to be shared with other components like RPC extensions.
     pub fn with_db(mut self, db: Arc<dyn Database>) -> Self {
-        self.db_instance = Some(db);
+        self.db = Some(db);
         self
     }
 }
@@ -124,10 +121,9 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         ctx: ExExContext<Node>,
         config: WitnessIndexerConfig,
     ) -> eyre::Result<Self> {
-        let db = match config.db_instance {
-            Some(db) => db,
-            None => config.db.build()?,
-        };
+        let db = config
+            .db
+            .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
 
         let chain_tip = if let Some(number) = config.start_block {
             let hash = ctx

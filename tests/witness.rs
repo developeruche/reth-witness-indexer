@@ -21,7 +21,7 @@ use reth_provider::providers::BlockchainProvider;
 use reth_rpc_server_types::RpcModuleSelection;
 use reth_tasks::TaskManager;
 use reth_witness_indexer::{
-    db::{DatabaseConfig, RethDbOptions},
+    db::RethDb,
     exex::{WitnessIndexer, WitnessIndexerConfig},
     rpc::{IndexedWitnessRpcApiServer, WitnessServiceRpc},
 };
@@ -95,14 +95,12 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         );
 
     // Build the database to share between ExEx and RPC extension.
-    let tempdir = tempfile::tempdir()?;
-    let reth_db_opts = RethDbOptions::default().with_path(tempdir.path());
-    let db = DatabaseConfig { reth: reth_db_opts }.build()?;
+    let db_path = node_config.datadir().db();
+    let db_args = node_config.db.database_args();
+    let db_for_exex = Arc::new(RethDb::new_with_opts(db_path, db_args)?);
 
-    // Clone db for exex closure.
-    let db_for_exex = Arc::clone(&db);
     // Clone db for RPC extension closure.
-    let db_for_rpc = Arc::clone(&db);
+    let db_for_rpc = Arc::clone(&db_for_exex);
 
     // Build node with ExEx installed
     let NodeHandle {
@@ -188,9 +186,6 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
             node.inner.evm_config.clone(),
         )?;
     }
-
-    drop(db);
-    drop(tempdir);
 
     Ok(())
 }
