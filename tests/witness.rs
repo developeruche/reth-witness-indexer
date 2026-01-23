@@ -95,7 +95,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         );
 
     // Build the database to share between ExEx and RPC extension.
-    let db_path = node_config.datadir().db();
+    let db_path = node_config.datadir().data_dir().join("witness-indexer");
     let db_args = node_config.db.database_args();
     let db_for_exex = Arc::new(RethDb::new_with_opts(db_path, db_args)?);
 

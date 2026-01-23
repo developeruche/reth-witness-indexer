@@ -20,7 +20,13 @@ fn main() -> eyre::Result<()> {
     const PRUNE_EXCEPT_RECENT: u64 = 256;
 
     Cli::parse_args().run(async move |builder, _| {
-        let db_path = builder.config().datadir().db();
+        // Use a separate database directory for witness indexer to avoid conflicts
+        // with the main reth database at <datadir>/db
+        let db_path = builder
+            .config()
+            .datadir()
+            .data_dir()
+            .join("witness-indexer");
         let db_args = builder.config().db.database_args();
         let db_for_exex = Arc::new(WitnessIndexerDb::new_with_opts(db_path, db_args)?);
         let db_for_rpc = Arc::clone(&db_for_exex);
