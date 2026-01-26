@@ -12,10 +12,10 @@ This project captures execution witnesses as blocks are committed to the chain a
 
 - **Real-time indexing**: Extracts witnesses by re-executing blocks against parent state
 - **Reorg handling**: Automatically removes witnesses for reverted blocks
-- **JSON-RPC API**: Query witnesses by block number or hash (`indexed_witnessByNumber`, `indexed_witnessByBlockHash`)
 - **Pruning**: Two strategies available:
   - **Periodic**: Keeps only the N most recent blocks
   - **Event-driven**: Prunes up to a block number received via channel (useful for zk-rollups finalizing on L1)
+- **JSON-RPC API**: Query witnesses by block number or hash (`indexed_witnessByNumber`, `indexed_witnessByBlockHash`)
 
 ### Modules
 
@@ -23,8 +23,8 @@ This project captures execution witnesses as blocks are committed to the chain a
 |----------|---------------------------------------------------------------|
 | `db`     | Database trait and reth-db implementation for witness storage |
 | `exex`   | Core `WitnessIndexer` ExEx that processes chain notifications |
-| `rpc`    | JSON-RPC server under the `indexed` namespace                 |
 | `pruner` | Background pruning task with configurable policies            |
+| `rpc`    | JSON-RPC server under the `indexed` namespace                 |
 | `error`  | Error types for RPC operations                                |
 
 ## Build
@@ -52,7 +52,7 @@ SEED=12345 cargo test --all-features
 The binary can be run with standard reth CLI arguments plus indexer-specific options:
 
 ```bash
-reth-witness-indexer node \
+reth-witness-indexer node \ # other `reth node` CLI options
   --reth-witness-indexer.start-block <BLOCK_NUMBER> \
   --reth-witness-indexer.include-headers \
   --reth-witness-indexer.pruner.interval <SECONDS> \
@@ -61,4 +61,4 @@ reth-witness-indexer node \
 
 ## Dependencies
 
-Built against [reth v1.9.3](https://github.com/paradigmxyz/reth/releases/tag/v1.9.3).
+Built against [reth v1.10.2](https://github.com/paradigmxyz/reth/releases/tag/v1.10.2).
