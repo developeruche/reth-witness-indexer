@@ -41,13 +41,13 @@ pub trait Database: Sync + Send + 'static + std::fmt::Debug {
     async fn update_latest_block(&self, num_hash: BlockNumHash) -> Result<(), DatabaseError>;
 
     /// Returns the latest known block, or [`BlockNumHash::default()`] if empty.
-    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError>;
+    async fn get_latest_block(&self) -> Result<Option<BlockNumHash>, DatabaseError>;
 
     /// Updates the oldest block number still stored in the database.
     async fn update_oldest_block(&self, number: BlockNumber) -> Result<(), DatabaseError>;
 
     /// Returns the oldest block number stored, or `0` if unknown.
-    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError>;
+    async fn get_oldest_block(&self) -> Result<Option<BlockNumber>, DatabaseError>;
 
     /// Inserts an execution witness for the given block.
     async fn insert(

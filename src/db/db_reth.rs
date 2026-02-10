@@ -57,10 +57,10 @@ impl Database for Db {
         Ok(())
     }
 
-    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError> {
+    async fn get_latest_block(&self) -> Result<Option<BlockNumHash>, DatabaseError> {
         let tx = self.env.tx()?;
         let result = tx.get::<WitnessMetadata>(MetaKey::LatestBlock.into())?;
-        Ok(result.and_then(|v| v.as_latest_block()).unwrap_or_default())
+        Ok(result.and_then(|v| v.as_latest_block()))
     }
 
     async fn update_oldest_block(&self, oldest_block: BlockNumber) -> Result<(), DatabaseError> {
@@ -73,10 +73,10 @@ impl Database for Db {
         Ok(())
     }
 
-    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError> {
+    async fn get_oldest_block(&self) -> Result<Option<BlockNumber>, DatabaseError> {
         let tx = self.env.tx()?;
         let result = tx.get::<WitnessMetadata>(MetaKey::OldestBlock.into())?;
-        Ok(result.and_then(|v| v.as_oldest_block()).unwrap_or_default())
+        Ok(result.and_then(|v| v.as_oldest_block()))
     }
 
     async fn insert(
@@ -170,15 +170,15 @@ mod tests {
 
         // Initially default
         let initial = db.get_latest_block().await?;
-        assert_eq!(initial.number, 0);
+        assert!(initial.is_none());
 
         // Update and verify
         let num_hash = create_num_hash(100);
         db.update_latest_block(num_hash).await?;
 
         let latest = db.get_latest_block().await?;
-        assert_eq!(latest.number, num_hash.number);
-        assert_eq!(latest.hash, num_hash.hash);
+        assert_eq!(latest.unwrap().number, num_hash.number);
+        assert_eq!(latest.unwrap().hash, num_hash.hash);
 
         Ok(())
     }
@@ -189,13 +189,13 @@ mod tests {
 
         // Initially default
         let initial = db.get_oldest_block().await?;
-        assert_eq!(initial, 0);
+        assert!(initial.is_none());
 
         // Update and verify
         db.update_oldest_block(50).await?;
 
         let oldest = db.get_oldest_block().await?;
-        assert_eq!(oldest, 50);
+        assert_eq!(oldest.unwrap(), 50);
 
         Ok(())
     }
@@ -272,11 +272,11 @@ mod tests {
             assert_eq!(retrieved.unwrap(), witness);
 
             let latest = db.get_latest_block().await?;
-            assert_eq!(latest.number, num_hash.number);
-            assert_eq!(latest.hash, num_hash.hash);
+            assert_eq!(latest.unwrap().number, num_hash.number);
+            assert_eq!(latest.unwrap().hash, num_hash.hash);
 
             let oldest = db.get_oldest_block().await?;
-            assert_eq!(oldest, 10);
+            assert_eq!(oldest.unwrap(), 10);
         }
 
         Ok(())

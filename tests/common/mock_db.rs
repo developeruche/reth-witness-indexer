@@ -15,8 +15,8 @@ use reth_witness_indexer_lib::db::{Database, DatabaseError};
 #[derive(Debug, Default)]
 pub(crate) struct MockDb {
     witnesses: RwLock<HashMap<BlockNumber, ExecutionWitness>>,
-    latest_block: RwLock<BlockNumHash>,
-    oldest_block: RwLock<BlockNumber>,
+    latest_block: RwLock<Option<BlockNumHash>>,
+    oldest_block: RwLock<Option<BlockNumber>>,
 }
 
 impl MockDb {
@@ -39,20 +39,20 @@ impl MockDb {
 #[async_trait]
 impl Database for MockDb {
     async fn update_latest_block(&self, num_hash: BlockNumHash) -> Result<(), DatabaseError> {
-        *self.latest_block.write().unwrap() = num_hash;
+        *self.latest_block.write().unwrap() = Some(num_hash);
         Ok(())
     }
 
-    async fn get_latest_block(&self) -> Result<BlockNumHash, DatabaseError> {
+    async fn get_latest_block(&self) -> Result<Option<BlockNumHash>, DatabaseError> {
         Ok(*self.latest_block.read().unwrap())
     }
 
     async fn update_oldest_block(&self, number: BlockNumber) -> Result<(), DatabaseError> {
-        *self.oldest_block.write().unwrap() = number;
+        *self.oldest_block.write().unwrap() = Some(number);
         Ok(())
     }
 
-    async fn get_oldest_block(&self) -> Result<BlockNumber, DatabaseError> {
+    async fn get_oldest_block(&self) -> Result<Option<BlockNumber>, DatabaseError> {
         Ok(*self.oldest_block.read().unwrap())
     }
 
