@@ -1,5 +1,5 @@
 [package]
-name = "reth-witness-indexer-lib"
+name = "reth-witness-indexer"
 version = "0.1.0"
 rust-version = "1.88"
 edition = "2024"
@@ -104,6 +104,7 @@ alloy-rpc-types-debug = { version = "1.5", default-features = false }
 reth-db = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-db-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-db-common = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
+reth-chainspec = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-evm = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-ethereum-cli = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2", optional = true }
 reth-execution-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
@@ -111,6 +112,7 @@ reth-exex = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-node-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-node-core = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-node-ethereum = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2", optional = true }
+reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-revm = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2", default-features = false, features = ["witness"] }
 reth-storage-api = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-tasks = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
@@ -129,7 +131,7 @@ thiserror = "2.0"
 tokio = { version = "1.0", default-features = false }
 
 [features]
-default = ["test-utils"]
+default = ["build-binary"]
 
 # test utilities
 test-utils = ["rand"]
@@ -158,11 +160,12 @@ reth-node-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.
 reth-node-ethereum = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-payload-builder = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-primitives = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
-reth-provider = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-rpc = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-rpc-server-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-stateless = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-testing-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
+
+reth-witness-indexer = { path = ".", features = ["test-utils"] }
 
 # misc
 eyre = "0.6"

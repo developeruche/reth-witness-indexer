@@ -1,4 +1,4 @@
-//! Binary that runs a reth node with the [`reth_witness_indexer_lib::WitnessIndexer`] [exex][exex]
+//! Binary that runs a reth node with the [`reth_witness_indexer::WitnessIndexer`] [exex][exex]
 //! installed.
 //!
 //! [exex]: https://reth.rs/exex/overview
@@ -6,7 +6,7 @@
 fn main() -> eyre::Result<()> {
     use reth_ethereum_cli::Cli;
     use reth_node_ethereum::EthereumNode;
-    use reth_witness_indexer_lib::{
+    use reth_witness_indexer::{
         db::RethDb as WitnessIndexerDb,
         exex::{WitnessIndexer, WitnessIndexerConfig},
         rpc::{IndexedWitnessRpcApiServer, WitnessServiceRpc},
@@ -46,7 +46,7 @@ fn main() -> eyre::Result<()> {
                 ctx.modules.merge_configured(rpc.into_rpc())?;
                 Ok(())
             })
-            .launch()
+            .launch_with_debug_capabilities()
             .await?;
 
         handle.wait_for_node_exit().await

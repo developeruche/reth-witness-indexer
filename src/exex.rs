@@ -20,14 +20,16 @@ use alloy_primitives::{BlockNumber, Sealable};
 use alloy_rlp::Encodable;
 use alloy_rpc_types_debug::ExecutionWitness;
 use futures_util::TryStreamExt;
+use reth_chainspec::EthChainSpec;
 use reth_evm::execute::Executor;
 use reth_execution_types::Chain;
 use reth_exex::{ExExContext, ExExEvent};
 use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes};
 use reth_node_core::primitives::RecoveredBlock;
+use reth_provider::{BlockIdReader, BlockReaderIdExt};
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
-use reth_tracing::tracing::{debug, info, trace};
+use reth_tracing::tracing::{debug, info, trace, warn};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -134,7 +136,26 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                 .ok_or_else(|| eyre::eyre!("--start-block={number} not found in chain"))?;
             BlockNumHash { number, hash }
         } else {
-            db.get_latest_block().await?
+            // If we have a latest block in the database, start from there.
+            if let Some(latest_block) = db.get_latest_block().await? {
+                latest_block
+            // If not, try to get the latest block from the provider.
+            } else if let Some(latest_header) = ctx.provider().latest_header()? {
+                latest_header.num_hash()
+            // If that fails, try to get the safe block from the provider.
+            } else if let Some(safe_block) = ctx.provider().safe_block_num_hash()? {
+                safe_block
+            // If all else fails, start from the genesis block.
+            } else {
+                warn!(
+                    target: "reth-witness-indexer::exex",
+                    "no blocks found in database or provider, starting from genesis"
+                );
+                BlockNumHash {
+                    number: 0,
+                    hash: ctx.config.chain.genesis_header().hash_slow(),
+                }
+            }
         };
 
         let pruner = config.pruner.map(|config| config.build());

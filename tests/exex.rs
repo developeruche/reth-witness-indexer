@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use alloy_eips::BlockNumHash;
 use alloy_primitives::B256;
-use reth_witness_indexer_lib::db::{Database, test_utils::create_test_witness};
+use reth_witness_indexer::db::{Database, test_utils::create_test_witness};
 
 mod common;
 use common::mock_db::MockDb;
@@ -95,7 +95,7 @@ async fn test_revert_updates_chain_tip() -> eyre::Result<()> {
     db.update_latest_block(new_tip).await?;
 
     // Verify chain tip is updated
-    let latest = db.get_latest_block().await?;
+    let latest = db.get_latest_block().await?.unwrap();
     assert_eq!(latest.number, 5);
     assert_eq!(latest.hash, parent_hash);
 
@@ -121,7 +121,10 @@ async fn test_revert_all_blocks() -> eyre::Result<()> {
     db.update_latest_block(BlockNumHash::default()).await?;
 
     assert_eq!(db.witness_count(), 0);
-    assert_eq!(db.get_latest_block().await?, BlockNumHash::default());
+    assert_eq!(
+        db.get_latest_block().await?.unwrap(),
+        BlockNumHash::default()
+    );
 
     Ok(())
 }
@@ -205,7 +208,10 @@ async fn test_commit_updates_chain_tip() -> eyre::Result<()> {
     db.update_latest_block(tip).await?;
 
     // Verify chain tip
-    let latest = db.get_latest_block().await?;
+    let latest = db
+        .get_latest_block()
+        .await?
+        .expect("latest block should exist after update");
     assert_eq!(latest.number, 5);
     assert_eq!(latest.hash, tip_hash);
 
@@ -225,7 +231,10 @@ async fn test_commit_sequence_maintains_tip() -> eyre::Result<()> {
         db.update_latest_block(num_hash).await?;
 
         // After each commit, chain tip should be the latest block
-        let latest = db.get_latest_block().await?;
+        let latest = db
+            .get_latest_block()
+            .await?
+            .expect("latest block should exist");
         assert_eq!(latest.number, i);
         assert_eq!(latest.hash, hash);
     }
@@ -392,7 +401,13 @@ async fn test_commit_then_partial_revert() -> eyre::Result<()> {
     .await?;
 
     assert_eq!(db.witness_count(), 12);
-    assert_eq!(db.get_latest_block().await?.number, 12);
+    assert_eq!(
+        db.get_latest_block()
+            .await?
+            .expect("latest block should exist")
+            .number,
+        12
+    );
 
     Ok(())
 }
@@ -426,7 +441,13 @@ async fn test_deep_reorg() -> eyre::Result<()> {
     .await?;
 
     assert_eq!(db.witness_count(), 5);
-    assert_eq!(db.get_latest_block().await?.number, 5);
+    assert_eq!(
+        db.get_latest_block()
+            .await?
+            .expect("latest block should exist")
+            .number,
+        5
+    );
 
     Ok(())
 }
@@ -479,7 +500,13 @@ async fn test_interleaved_commits_and_reverts() -> eyre::Result<()> {
     .await?;
 
     assert_eq!(db.witness_count(), 10);
-    assert_eq!(db.get_latest_block().await?.number, 10);
+    assert_eq!(
+        db.get_latest_block()
+            .await?
+            .expect("latest block should exist")
+            .number,
+        10
+    );
 
     Ok(())
 }

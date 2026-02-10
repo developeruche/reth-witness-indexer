@@ -137,8 +137,16 @@ impl Pruner {
                         block_number = rx.recv() => {
                             match block_number {
                                 Some(bn) => {
-                                    if let Err(e) = Self::prune_up_to_block(&db, &mut oldest, bn).await {
-                                        error!(target: "reth-witness-indexer::pruner", %e, block_number = bn, "prune failed");
+                                    match Self::prune_up_to_block(&db, oldest, bn).await {
+                                        Ok(Some(new_oldest)) => {
+                                            oldest = Some(new_oldest);
+                                        }
+                                        Ok(None) => {
+                                            // No pruning was needed, oldest block is already past requested block number
+                                        }
+                                        Err(e) => {
+                                            error!(target: "reth-witness-indexer::pruner", %e, block_number = bn, "prune failed");
+                                        }
                                     }
                                 }
                                 None => {
@@ -160,8 +168,16 @@ impl Pruner {
                             break;
                         }
                         _ = tokio::time::sleep(interval) => {
-                            if let Err(e) = Self::prune_periodic_cycle(&db, &mut oldest, n_recent).await {
-                                error!(target: "reth-witness-indexer::pruner", %e, "periodic prune failed");
+                            match Self::prune_periodic_cycle(&db, oldest, n_recent).await {
+                                Ok(Some(new_oldest)) => {
+                                    oldest = Some(new_oldest);
+                                }
+                                Ok(None) => {
+                                    // No pruning was needed, oldest block is already past requested block number
+                                }
+                                Err(e) => {
+                                    error!(target: "reth-witness-indexer::pruner", %e, "periodic prune failed");
+                                }
                             }
                         }
                     }
@@ -173,59 +189,61 @@ impl Pruner {
     /// Processes a single event-driven prune request.
     async fn prune_up_to_block(
         db: &Arc<dyn Database>,
-        oldest: &mut BlockNumber,
+        oldest: Option<BlockNumber>,
         block_number: BlockNumber,
-    ) -> Result<(), DatabaseError> {
-        if *oldest <= block_number {
+    ) -> Result<Option<u64>, DatabaseError> {
+        let oldest = oldest.unwrap_or_default();
+        if oldest <= block_number {
             info!(
                 target: "reth-witness-indexer::pruner",
-                from_block = *oldest,
+                from_block = oldest,
                 to_block = block_number,
                 "pruning witnesses (event-driven)"
             );
-            db.delete_range(*oldest..=block_number).await?;
-            *oldest = block_number.saturating_add(1);
-            db.update_oldest_block(*oldest).await?;
-        } else {
-            debug!(
-                target: "reth-witness-indexer::pruner",
-                oldest_block = *oldest,
-                requested_block = block_number,
-                "skipping prune, oldest block already past requested"
-            );
+            db.delete_range(oldest..=block_number).await?;
+            let new_oldest = block_number.saturating_add(1);
+            db.update_oldest_block(new_oldest).await?;
+            return Ok(Some(new_oldest));
         }
-        Ok(())
+        debug!(
+            target: "reth-witness-indexer::pruner",
+            oldest_block = oldest,
+            requested_block = block_number,
+            "skipping prune, oldest block already past requested"
+        );
+        Ok(None)
     }
 
     /// Performs a single periodic pruning cycle.
     async fn prune_periodic_cycle(
         db: &Arc<dyn Database>,
-        oldest: &mut BlockNumber,
+        oldest: Option<BlockNumber>,
         n_recent: u64,
-    ) -> Result<(), DatabaseError> {
-        let latest = db.get_latest_block().await?.number;
+    ) -> Result<Option<u64>, DatabaseError> {
+        let oldest = oldest.unwrap_or_default();
+        let latest = db.get_latest_block().await?.unwrap_or_default().number;
         let prune_up_to = latest.saturating_sub(n_recent);
-        if *oldest < prune_up_to {
+        if oldest < prune_up_to {
             info!(
                 target: "reth-witness-indexer::pruner",
-                from_block = *oldest,
+                from_block = oldest,
                 to_block = prune_up_to,
                 latest_block = latest,
                 n_recent,
                 "pruning witnesses (periodic)"
             );
-            db.delete_range(*oldest..=prune_up_to).await?;
-            *oldest = prune_up_to.saturating_add(1);
-            db.update_oldest_block(*oldest).await?;
-        } else {
-            debug!(
-                target: "reth-witness-indexer::pruner",
-                oldest_block = *oldest,
-                prune_up_to,
-                latest_block = latest,
-                "skipping periodic prune, nothing to prune"
-            );
+            db.delete_range(oldest..=prune_up_to).await?;
+            let new_oldest = prune_up_to.saturating_add(1);
+            db.update_oldest_block(new_oldest).await?;
+            return Ok(Some(new_oldest));
         }
-        Ok(())
+        debug!(
+            target: "reth-witness-indexer::pruner",
+            oldest_block = oldest,
+            prune_up_to,
+            latest_block = latest,
+            "skipping periodic prune, nothing to prune"
+        );
+        Ok(None)
     }
 }

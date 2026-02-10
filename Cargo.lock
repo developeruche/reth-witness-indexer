@@ -8700,7 +8700,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "reth-witness-indexer-lib"
+name = "reth-witness-indexer"
 version = "0.1.0"
 dependencies = [
  "alloy-consensus",
@@ -8748,6 +8748,7 @@ dependencies = [
  "reth-tasks",
  "reth-testing-utils",
  "reth-tracing",
+ "reth-witness-indexer",
  "serde",
  "serde_json",
  "tempfile",

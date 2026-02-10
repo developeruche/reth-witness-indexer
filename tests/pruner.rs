@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy_eips::BlockNumHash;
 use reth_tasks::shutdown::signal;
-use reth_witness_indexer_lib::{
+use reth_witness_indexer::{
     db::{
         Database,
         test_utils::{create_num_hash, create_test_witness},
@@ -104,7 +104,12 @@ async fn test_event_driven_no_op() -> eyre::Result<()> {
     // Verify nothing was pruned
     assert_eq!(db.witness_count(), 6);
     assert!(db.has_witness(5));
-    assert_eq!(db.get_oldest_block().await?, 5);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        5
+    );
 
     drop(shutdown_trigger);
     let _ = pruner_handle.await;
@@ -140,7 +145,12 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
     assert!(!db.has_witness(5));
     assert!(db.has_witness(6));
     assert_eq!(db.witness_count(), 15);
-    assert_eq!(db.get_oldest_block().await?, 6);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        6
+    );
 
     // Verify cumulative pruning: blocks 1-10 should be gone
     tx.send(10).await?;
@@ -148,7 +158,12 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
     assert!(!db.has_witness(10));
     assert!(db.has_witness(11));
     assert_eq!(db.witness_count(), 10);
-    assert_eq!(db.get_oldest_block().await?, 11);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        11
+    );
 
     // Verify cumulative pruning: blocks 1-15 should be gone
     tx.send(15).await?;
@@ -156,7 +171,12 @@ async fn test_event_driven_multiple_signals() -> eyre::Result<()> {
     assert!(!db.has_witness(15));
     assert!(db.has_witness(16));
     assert_eq!(db.witness_count(), 5);
-    assert_eq!(db.get_oldest_block().await?, 16);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        16
+    );
 
     drop(shutdown_trigger);
     let _ = pruner_handle.await;
@@ -225,7 +245,12 @@ async fn test_periodic_pruning_no_op() -> eyre::Result<()> {
 
     // Nothing should be pruned since latest (5) - n_recent (10) = -5 < oldest (1)
     assert_eq!(db.witness_count(), 5);
-    assert_eq!(db.get_oldest_block().await?, 1);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        1
+    );
 
     drop(shutdown_trigger);
     let _ = pruner_handle.await;
@@ -258,7 +283,12 @@ async fn test_periodic_pruning_multiple_intervals() -> eyre::Result<()> {
 
     // After first prune: blocks 1-70 deleted, 71-100 remain
     assert_eq!(db.witness_count(), 30);
-    assert_eq!(db.get_oldest_block().await?, 71);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        71
+    );
 
     // Simulate new blocks arriving
     let latest = populate_db(&db, 101..=110).await?;
@@ -270,7 +300,12 @@ async fn test_periodic_pruning_multiple_intervals() -> eyre::Result<()> {
     // After second prune: prune_up_to = 110 - 30 = 80
     // Blocks 71-80 should be pruned, 81-110 remain
     assert_eq!(db.witness_count(), 30);
-    assert_eq!(db.get_oldest_block().await?, 81);
+    assert_eq!(
+        db.get_oldest_block()
+            .await?
+            .expect("oldest block should exist"),
+        81
+    );
 
     drop(shutdown_trigger);
     let _ = pruner_handle.await;
