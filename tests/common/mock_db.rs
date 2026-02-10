@@ -6,7 +6,7 @@ use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
 use async_trait::async_trait;
-use reth_witness_indexer_lib::db::{Database, DatabaseError};
+use reth_witness_indexer::db::{Database, DatabaseError};
 
 /// Thread-safe in-memory database for testing.
 ///
@@ -91,7 +91,7 @@ impl Database for MockDb {
 
 #[cfg(test)]
 mod tests {
-    use reth_witness_indexer_lib::db::test_utils::{create_num_hash, create_test_witness};
+    use reth_witness_indexer::db::test_utils::{create_num_hash, create_test_witness};
 
     use super::*;
 

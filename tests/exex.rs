@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use alloy_eips::BlockNumHash;
 use alloy_primitives::B256;
-use reth_witness_indexer_lib::db::{Database, test_utils::create_test_witness};
+use reth_witness_indexer::db::{Database, test_utils::create_test_witness};
 
 mod common;
 use common::mock_db::MockDb;

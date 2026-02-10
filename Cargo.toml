@@ -1,5 +1,5 @@
 [package]
-name = "reth-witness-indexer-lib"
+name = "reth-witness-indexer"
 version = "0.1.0"
 rust-version = "1.88"
 edition = "2024"
@@ -131,7 +131,7 @@ thiserror = "2.0"
 tokio = { version = "1.0", default-features = false }
 
 [features]
-default = ["test-utils"]
+default = ["build-binary"]
 
 # test utilities
 test-utils = ["rand"]
@@ -164,6 +164,8 @@ reth-rpc = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-rpc-server-types = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-stateless = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
 reth-testing-utils = { git = "https://github.com/paradigmxyz/reth", tag = "v1.10.2" }
+
+reth-witness-indexer = { path = ".", features = ["test-utils"] }
 
 # misc
 eyre = "0.6"

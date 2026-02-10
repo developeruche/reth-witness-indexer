@@ -20,7 +20,7 @@ use reth_primitives::EthPrimitives;
 use reth_provider::providers::BlockchainProvider;
 use reth_rpc_server_types::RpcModuleSelection;
 use reth_tasks::TaskManager;
-use reth_witness_indexer_lib::{
+use reth_witness_indexer::{
     db::RethDb,
     exex::{WitnessIndexer, WitnessIndexerConfig},
     rpc::{IndexedWitnessRpcApiServer, WitnessServiceRpc},
