@@ -204,14 +204,13 @@ impl Pruner {
             let new_oldest = block_number.saturating_add(1);
             db.update_oldest_block(new_oldest).await?;
             return Ok(Some(new_oldest));
-        } else {
-            debug!(
-                target: "reth-witness-indexer::pruner",
-                oldest_block = oldest,
-                requested_block = block_number,
-                "skipping prune, oldest block already past requested"
-            );
         }
+        debug!(
+            target: "reth-witness-indexer::pruner",
+            oldest_block = oldest,
+            requested_block = block_number,
+            "skipping prune, oldest block already past requested"
+        );
         Ok(None)
     }
 
@@ -237,15 +236,14 @@ impl Pruner {
             let new_oldest = prune_up_to.saturating_add(1);
             db.update_oldest_block(new_oldest).await?;
             return Ok(Some(new_oldest));
-        } else {
-            debug!(
-                target: "reth-witness-indexer::pruner",
-                oldest_block = oldest,
-                prune_up_to,
-                latest_block = latest,
-                "skipping periodic prune, nothing to prune"
-            );
         }
+        debug!(
+            target: "reth-witness-indexer::pruner",
+            oldest_block = oldest,
+            prune_up_to,
+            latest_block = latest,
+            "skipping periodic prune, nothing to prune"
+        );
         Ok(None)
     }
 }
