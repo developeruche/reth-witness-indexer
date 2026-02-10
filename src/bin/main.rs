@@ -46,7 +46,7 @@ fn main() -> eyre::Result<()> {
                 ctx.modules.merge_configured(rpc.into_rpc())?;
                 Ok(())
             })
-            .launch()
+            .launch_with_debug_capabilities()
             .await?;
 
         handle.wait_for_node_exit().await
