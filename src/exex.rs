@@ -1,6 +1,6 @@
-//! Execution Extension (ExEx) for indexing execution witnesses.
+//! Execution Extension (`ExEx`) for indexing execution witnesses.
 //!
-//! This module provides [`WitnessIndexer`], a reth ExEx that listens to chain state
+//! This module provides [`WitnessIndexer`], a reth `ExEx` that listens to chain state
 //! notifications and extracts execution witnesses for each committed block.
 //!
 //! ## Behavior
@@ -16,7 +16,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy_consensus::BlockHeader;
 use alloy_eips::BlockNumHash;
-use alloy_primitives::BlockNumber;
+use alloy_primitives::{BlockNumber, Sealable};
 use alloy_rlp::Encodable;
 use alloy_rpc_types_debug::ExecutionWitness;
 use futures_util::TryStreamExt;
@@ -27,61 +27,75 @@ use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes}
 use reth_node_core::primitives::RecoveredBlock;
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
 use reth_storage_api::{HeaderProvider, StateProviderFactory};
+use reth_tracing::tracing::{debug, info, trace};
 use tokio::sync::mpsc;
 
-use crate::db::Database;
+use crate::{
+    db::Database,
+    pruner::{Pruner, PrunerConfig},
+};
 
-/// Strategy for pruning old witnesses from the database.
-pub enum PruningPolicy {
-    /// Prunes witnesses up to the block number received on the channel.
+/// Configuration for the [`WitnessIndexer`].
+#[derive(Debug, Default, clap::Parser)]
+pub struct WitnessIndexerConfig {
+    /// An optional block number to start indexing from.
     ///
-    /// Useful for zk-rollups where pruning is triggered when state is finalized on L1.
-    EventDriven {
-        /// Channel receiving block numbers to prune up to.
-        rx: mpsc::Receiver<BlockNumber>,
-    },
-    /// Periodically prunes witnesses to retain only the most recent blocks.
-    Periodic {
-        /// How often to run the pruning check.
-        interval: Duration,
-        /// Number of recent blocks to keep.
-        n_recent: u64,
-    },
+    /// If some, the latest block from database will be ignored and indexing will start from this
+    /// configured start block.
+    #[arg(long = "reth-witness-indexer.start-block")]
+    start_block: Option<BlockNumber>,
+    /// Boolean to indicate whether or not to include ancestor headers in the execution witness.
+    ///
+    /// For more information refer [these docs][ref].
+    ///
+    /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
+    #[arg(long = "reth-witness-indexer.include-headers", default_value_t = false)]
+    include_headers: bool,
+    /// An optional pre-built database instance.
+    ///
+    /// If provided, this takes precedence over [`Self::db`] configuration.
+    #[clap(skip)]
+    db: Option<Arc<dyn Database>>,
+    /// Optional configuration for the indexer's pruner.
+    #[command(flatten)]
+    pruner: Option<PrunerConfig>,
 }
 
-/// Background task that removes old witnesses according to a [`PruningPolicy`].
-pub struct Pruner {
-    policy: PruningPolicy,
-}
+impl WitnessIndexerConfig {
+    /// Set the block number to start indexing from.
+    pub const fn with_start_block(mut self, start_block: BlockNumber) -> Self {
+        self.start_block = Some(start_block);
+        self
+    }
 
-impl Pruner {
-    /// Runs the pruner until the policy terminates (e.g., channel closes for [`PruningPolicy::EventDriven`]).
-    pub async fn run<Db: Database>(self, db: Arc<Db>) -> eyre::Result<()> {
-        let mut oldest = db.get_oldest_block().await?;
+    /// Set a boolean to indicate whether or not to include ancestor headers in the execution
+    /// witnesses.
+    pub const fn with_headers(mut self, include: bool) -> Self {
+        self.include_headers = include;
+        self
+    }
 
-        match self.policy {
-            PruningPolicy::EventDriven { mut rx } => {
-                while let Some(block_number) = rx.recv().await {
-                    if oldest <= block_number {
-                        db.delete_range(oldest..=block_number).await?;
-                        oldest = block_number.saturating_add(1);
-                        db.update_oldest_block(oldest).await?;
-                    }
-                }
-            }
-            PruningPolicy::Periodic { interval, n_recent } => loop {
-                tokio::time::sleep(interval).await;
-                let latest = db.get_latest_block().await?.number;
-                let prune_up_to = latest.saturating_sub(n_recent);
-                if oldest < prune_up_to {
-                    db.delete_range(oldest..=prune_up_to).await?;
-                    oldest = prune_up_to.saturating_add(1);
-                    db.update_oldest_block(oldest).await?;
-                }
-            },
-        }
+    /// Configure the indexer's [`Pruner`] with the [periodic
+    /// policy][crate::pruner::PruningPolicy::Periodic].
+    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
+        self.pruner = Some(PrunerConfig::periodic(interval, n_recent));
+        self
+    }
 
-        Ok(())
+    /// Configure the indexer's [`Pruner`] with the [event-driven
+    /// policy][crate::pruner::PruningPolicy::EventDriven].
+    pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
+        self.pruner = Some(PrunerConfig::event_driven(rx));
+        self
+    }
+
+    /// Set a pre-built database instance.
+    ///
+    /// When provided, this takes precedence over the database configuration,
+    /// allowing the database to be shared with other components like RPC extensions.
+    pub fn with_db(mut self, db: Arc<dyn Database>) -> Self {
+        self.db = Some(db);
+        self
     }
 }
 
@@ -92,60 +106,50 @@ impl Pruner {
 /// - Stores witnesses for newly committed blocks
 ///
 /// Use the builder methods to configure optional pruning before calling [`run`](Self::run).
-pub struct WitnessIndexer<Node: FullNodeComponents, Db> {
+#[derive(Debug)]
+pub struct WitnessIndexer<Node: FullNodeComponents> {
     ctx: ExExContext<Node>,
-    db: Arc<Db>,
+    db: Arc<dyn Database>,
     chain_tip: BlockNumHash,
     pruner: Option<Pruner>,
+    include_headers: bool,
 }
 
-impl<Node: FullNodeComponents, Db> WitnessIndexer<Node, Db> {
-    /// Creates a new witness indexer with the given ExEx context and database.
-    pub async fn new(ctx: ExExContext<Node>, db: Arc<Db>) -> eyre::Result<Self> {
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
+    /// Returns a new [`WitnessIndexer`] configured with the provided configuration.
+    pub async fn new_with_config(
+        ctx: ExExContext<Node>,
+        config: WitnessIndexerConfig,
+    ) -> eyre::Result<Self> {
+        let db = config
+            .db
+            .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
+
+        let chain_tip = if let Some(number) = config.start_block {
+            let hash = ctx
+                .components
+                .provider()
+                .header_by_number(number)?
+                .map(|header| header.hash_slow())
+                .ok_or_else(|| eyre::eyre!("--start-block={number} not found in chain"))?;
+            BlockNumHash { number, hash }
+        } else {
+            db.get_latest_block().await?
+        };
+
+        let pruner = config.pruner.map(|config| config.build());
+
         Ok(Self {
             ctx,
             db,
-            chain_tip: BlockNumHash::default(),
-            pruner: None,
+            chain_tip,
+            pruner,
+            include_headers: config.include_headers,
         })
-    }
-
-    /// Configures the tip to start indexing from.
-    ///
-    /// The default `chain_tip` is `BlockNumHash::default()`. If set to a different value, this
-    /// value will be used irrespective of the `latest_block` recovered from database.
-    ///
-    /// - Set `chain_tip` to forcefully start indexing from configured `chain_tip`
-    /// - Do not set `chain_tip` to:
-    ///     - Start indexing from database recovered tip
-    ///     - Indexing from genesis
-    pub fn with_chain_tip(mut self, chain_tip: BlockNumHash) -> Self {
-        self.chain_tip = chain_tip;
-        self
-    }
-
-    /// Configures event-driven pruning via the given channel.
-    ///
-    /// See [`PruningPolicy::EventDriven`] for details.
-    pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
-        self.pruner = Some(Pruner {
-            policy: PruningPolicy::EventDriven { rx },
-        });
-        self
-    }
-
-    /// Configures periodic pruning to retain only the `n_recent` most recent blocks.
-    ///
-    /// See [`PruningPolicy::Periodic`] for details.
-    pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
-        self.pruner = Some(Pruner {
-            policy: PruningPolicy::Periodic { interval, n_recent },
-        });
-        self
     }
 }
 
-impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
+impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// Runs the indexer, processing chain notifications indefinitely.
     ///
     /// This method:
@@ -153,12 +157,13 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
     /// 2. Spawns the pruner task if configured
     /// 3. Enters the main loop processing commit/revert notifications
     pub async fn run(mut self) -> eyre::Result<()> {
-        // Start indexing (in the following order) from:
-        // - `chain_tip` if configured
-        // - DB recovered chain tip
-        if self.chain_tip == BlockNumHash::default() {
-            self.chain_tip = self.db.get_latest_block().await?;
-        }
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "starting witness indexer"
+        );
+
         if self.chain_tip.number > 0 {
             self.ctx
                 .events
@@ -168,11 +173,15 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
 
-            self.ctx.components.task_executor().spawn(async move {
-                if let Err(e) = pruner.run(db).await {
-                    println!("pruner err={e}");
-                }
-            });
+            self.ctx
+                .components
+                .task_executor()
+                .spawn_critical_with_shutdown_signal(
+                    "witness-indexer-pruner",
+                    |shutdown| async move {
+                        pruner.run_until_shutdown(db, shutdown).await;
+                    },
+                );
         }
 
         while let Some(notification) = self.ctx.notifications.try_next().await? {
@@ -199,7 +208,15 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
-        self.db.delete_range(chain.range()).await?;
+        let range = chain.range();
+        info!(
+            target: "reth-witness-indexer::exex",
+            start_block = range.start(),
+            end_block = range.end(),
+            "handling chain revert"
+        );
+
+        self.db.delete_range(range).await?;
 
         let first_reverted = chain
             .headers()
@@ -211,6 +228,13 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         };
         self.db.update_latest_block(self.chain_tip).await?;
 
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "chain tip updated after revert"
+        );
+
         Ok(())
     }
 
@@ -219,12 +243,33 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         &mut self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
+        let range = chain.range();
+        info!(
+            target: "reth-witness-indexer::exex",
+            start_block = range.start(),
+            end_block = range.end(),
+            "handling chain commit"
+        );
+
         for block in chain.blocks_iter() {
+            debug!(
+                target: "reth-witness-indexer::exex",
+                block_number = block.number(),
+                block_hash = %block.hash(),
+                "extracting witness for block"
+            );
             let witness = self.extract_witness(block).await?;
             self.db.insert(block.num_hash(), witness).await?;
         }
         self.chain_tip = chain.tip().num_hash();
         self.db.update_latest_block(self.chain_tip).await?;
+
+        debug!(
+            target: "reth-witness-indexer::exex",
+            block_number = self.chain_tip.number,
+            block_hash = %self.chain_tip.hash,
+            "chain tip updated after commit"
+        );
 
         Ok(())
     }
@@ -266,12 +311,19 @@ impl<Node: FullNodeComponents, Db: Database> WitnessIndexer<Node, Db> {
         // If not enabled, we fetch only from the smallest block accessed during block execution.
         //
         // [EIP-2935]: https://eips.ethereum.org/EIPS/eip-2935.
-        let headers = if cfg!(feature = "with-headers") {
+        let headers = if self.include_headers {
+            let parent = block.number().saturating_sub(1);
             let smallest = match lowest_block_number {
                 Some(smallest) => smallest,
-                None => block.number().saturating_sub(1),
+                None => parent,
             };
-            let range = smallest..block.number();
+            let range = smallest..=parent;
+            trace!(
+                target: "reth-witness-indexer::exex",
+                smallest_block = range.start(),
+                largest_block = range.end(),
+                "fetching ancestral headers for witness"
+            );
             self.ctx
                 .components
                 .provider()

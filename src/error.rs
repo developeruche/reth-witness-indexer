@@ -8,6 +8,7 @@ use jsonrpsee::types::{
     ErrorObject,
     error::{INTERNAL_ERROR_CODE, INVALID_PARAMS_CODE},
 };
+use reth_evm::execute::ProviderError;
 
 use crate::db::DatabaseError;
 
@@ -43,6 +44,9 @@ pub enum Error {
     /// An error occurred while accessing the database.
     #[error(transparent)]
     Database(#[from] DatabaseError),
+    /// An error occurred while fetching data from the provider.
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
     /// The requested witness was not found in the index.
     #[error("witness not found for block: {0}")]
     WitnessNotFound(BlockNumberOrHash),
@@ -59,7 +63,7 @@ pub enum Error {
 impl From<Error> for ErrorObject<'static> {
     fn from(value: Error) -> Self {
         match value {
-            Error::Database(_) => {
+            Error::Database(_) | Error::Provider(_) => {
                 ErrorObject::owned(INTERNAL_ERROR_CODE, value.to_string(), None::<u8>)
             }
             Error::WitnessNotFound(_) => {
