@@ -45,6 +45,15 @@ pub struct WitnessIndexerConfig {
     /// configured start block.
     #[arg(long = "reth-witness-indexer.start-block", value_parser = parse_block_num_hash, help = "Start indexing from block <number>:<0xhash>")]
     start_block: Option<BlockNumHash>,
+    /// An optional maximum backfill distance in blocks when a new head is detected.
+    ///
+    /// If not set, backfills the entire range from the latest indexed block to the new head.
+    #[arg(
+        long = "reth-witness-indexer.max-backfill-distance",
+        value_parser,
+        help = "Maximum distance in blocks to backfill witnesses when a new head is detected. If not set, backfills the entire range from the latest indexed block to the new head."
+    )]
+    pub max_backfill_distance: Option<u64>,
     /// Boolean to indicate whether or not to include ancestor headers in the execution witness.
     ///
     /// For more information refer [these docs][ref].
@@ -118,10 +127,7 @@ pub struct WitnessIndexer<Node: FullNodeComponents> {
 
 impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// Returns a new [`WitnessIndexer`] configured with the provided configuration.
-    pub async fn new_with_config(
-        ctx: ExExContext<Node>,
-        config: WitnessIndexerConfig,
-    ) -> eyre::Result<Self> {
+    pub async fn new(ctx: ExExContext<Node>, config: WitnessIndexerConfig) -> eyre::Result<Self> {
         let db = config
             .db
             .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
@@ -151,7 +157,9 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             "starting witness indexer"
         );
 
-        if let Some(block) = self.start {
+        let latest_block = self.db.get_latest_block().await?;
+        let start_block = self.start.or(latest_block);
+        if let Some(block) = start_block {
             debug!(
                 target: "reth-witness-indexer::exex",
                 block_number = block.number,
@@ -159,7 +167,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                 "starting from configured block"
             );
             self.ctx.set_notifications_with_head(ExExHead { block });
-        }
+        };
 
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);

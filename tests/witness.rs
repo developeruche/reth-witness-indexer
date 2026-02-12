@@ -14,6 +14,7 @@ use reth_chainspec::{ChainSpecBuilder, EthChainSpec, MAINNET};
 use reth_e2e_test_utils::{node::NodeTestContext, wallet::Wallet};
 use reth_node_api::NodePrimitives;
 use reth_node_builder::{Block, NodeBuilder, NodeHandle};
+use reth_node_core::args::DatadirArgs;
 use reth_node_core::{args::RpcServerArgs, node_config::NodeConfig};
 use reth_node_ethereum::{EthereumAddOns, EthereumNode};
 use reth_primitives::EthPrimitives;
@@ -84,9 +85,15 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
     let tasks = TaskManager::current();
     let exec = tasks.executor();
 
+    let temp_dir = tempfile::tempdir()?;
+    let data_dir_args = DatadirArgs {
+        datadir: temp_dir.path().to_path_buf().into(),
+        ..Default::default()
+    };
     let node_config = NodeConfig::test()
         .with_chain(chain_spec.clone())
         .with_unused_ports()
+        .with_datadir_args(data_dir_args)
         .with_rpc(
             RpcServerArgs::default()
                 .with_unused_ports()
@@ -111,11 +118,11 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         .with_types_and_provider::<EthereumNode, BlockchainProvider<_>>()
         .with_components(EthereumNode::components())
         .with_add_ons(EthereumAddOns::default())
-        .install_stateful_exex("my-exex", |ctx| async move {
+        .install_exex("my-exex", |ctx| async move {
             let config = WitnessIndexerConfig::default()
                 .with_headers(true)
                 .with_db(db_for_exex);
-            let witness_indexer = WitnessIndexer::new_with_config(ctx, config).await?;
+            let witness_indexer = WitnessIndexer::new(ctx, config).await?;
             Ok(witness_indexer.run())
         })
         .extend_rpc_modules(move |ctx| {
