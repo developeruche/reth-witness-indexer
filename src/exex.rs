@@ -196,7 +196,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
 
     /// Handles a chain revert by deleting witnesses for all reverted blocks.
     async fn handle_revert(
-        &mut self,
+        &self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
         let range = chain.range();
@@ -229,7 +229,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
 
     /// Handles a chain commit by extracting and storing witnesses for all new blocks.
     async fn handle_commit(
-        &mut self,
+        &self,
         chain: &Arc<Chain<<Node::Types as NodeTypes>::Primitives>>,
     ) -> eyre::Result<()> {
         let range = chain.range();
