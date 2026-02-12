@@ -33,7 +33,7 @@ fn main() -> eyre::Result<()> {
 
         let handle = builder
             .node(EthereumNode::default())
-            .install_exex("reth-witness-indexer", |ctx| async move {
+            .install_stateful_exex("reth-witness-indexer", |ctx| async move {
                 let config = WitnessIndexerConfig::default()
                     .with_headers(true)
                     .with_pruner_periodic(PRUNE_EVERY, PRUNE_EXCEPT_RECENT)

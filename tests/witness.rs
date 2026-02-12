@@ -111,10 +111,9 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         .with_types_and_provider::<EthereumNode, BlockchainProvider<_>>()
         .with_components(EthereumNode::components())
         .with_add_ons(EthereumAddOns::default())
-        .install_exex("my-exex", |ctx| async move {
+        .install_stateful_exex("my-exex", |ctx| async move {
             let config = WitnessIndexerConfig::default()
                 .with_headers(true)
-                .with_start_block(0)
                 .with_db(db_for_exex);
             let witness_indexer = WitnessIndexer::new_with_config(ctx, config).await?;
             Ok(witness_indexer.run())
