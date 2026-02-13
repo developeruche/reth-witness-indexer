@@ -31,7 +31,8 @@ fn main() {
             let handle = builder
                 .node(EthereumNode::default())
                 .install_exex("reth-witness-indexer", |ctx| async move {
-                    let indexer = WitnessIndexer::new(ctx, indexer_config).await?;
+                    let indexer =
+                        WitnessIndexer::new(ctx, indexer_config.with_db(db_for_exex)).await?;
                     Ok(indexer.run())
                 })
                 .extend_rpc_modules(move |ctx| {
