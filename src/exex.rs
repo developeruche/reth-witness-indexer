@@ -43,8 +43,8 @@ pub struct WitnessIndexerConfig {
     ///
     /// If some, the latest block from database will be ignored and indexing will start from this
     /// configured start block.
-    #[arg(long = "reth-witness-indexer.start-block", value_parser = parse_block_num_hash, help = "Start indexing from block <number>:<0xhash>")]
-    start_block: Option<BlockNumHash>,
+    #[arg(long = "reth-witness-indexer.start-block")]
+    start_block: Option<u64>,
     /// An optional maximum backfill distance in blocks when a new head is detected.
     ///
     /// If not set, backfills the entire range from the latest indexed block to the new head.
@@ -73,7 +73,7 @@ pub struct WitnessIndexerConfig {
 
 impl WitnessIndexerConfig {
     /// Set the block number to start indexing from.
-    pub const fn with_start_block(mut self, start_block: BlockNumHash) -> Self {
+    pub const fn with_start_block(mut self, start_block: u64) -> Self {
         self.start_block = Some(start_block);
         self
     }
@@ -133,11 +133,15 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
 
         let pruner = config.pruner.map(|config| config.build());
+        let start = config.start_block.map(|num| BlockNumHash {
+            number: num,
+            hash: B256::ZERO,
+        });
 
         Ok(Self {
             ctx,
             db,
-            start: config.start_block,
+            start,
             pruner,
             include_headers: config.include_headers,
         })
@@ -343,20 +347,4 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             headers,
         })
     }
-}
-
-fn parse_block_num_hash(s: &str) -> Result<BlockNumHash, String> {
-    let (number_str, hash_str) = s
-        .split_once(':')
-        .ok_or("Expected format <number>:<0xhash> (e.g. 123:0xabc...)")?;
-
-    let number = number_str
-        .parse::<u64>()
-        .map_err(|e| format!("Invalid block number '{number_str}': {e}"))?;
-
-    let hash = hash_str
-        .parse::<B256>()
-        .map_err(|e| format!("Invalid block hash '{hash_str}': {e}"))?;
-
-    Ok(BlockNumHash { number, hash })
 }
