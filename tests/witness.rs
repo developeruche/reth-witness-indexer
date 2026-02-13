@@ -20,7 +20,7 @@ use reth_node_ethereum::{EthereumAddOns, EthereumNode};
 use reth_primitives::EthPrimitives;
 use reth_provider::providers::BlockchainProvider;
 use reth_rpc_server_types::RpcModuleSelection;
-use reth_tasks::TaskManager;
+use reth_tasks::TaskExecutor;
 use reth_witness_indexer::{
     db::RethDb,
     exex::{WitnessIndexer, WitnessIndexerConfig},
@@ -32,7 +32,7 @@ mod utils {
     use alloy_rpc_types_engine::PayloadAttributes;
     use reth_ethereum_primitives::TransactionSigned;
     use reth_payload_builder::EthPayloadBuilderAttributes;
-    use reth_stateless::UncompressedPublicKey;
+    use stateless::UncompressedPublicKey;
 
     /// Helper function to create payload attributes from a timestamp.
     pub(crate) fn eth_payload_attributes(timestamp: u64) -> EthPayloadBuilderAttributes {
@@ -82,9 +82,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
             .build(),
     );
 
-    let tasks = TaskManager::current();
-    let exec = tasks.executor();
-
+    let exec = TaskExecutor::default();
     let temp_dir = tempfile::tempdir()?;
     let data_dir_args = DatadirArgs {
         datadir: temp_dir.path().to_path_buf().into(),
@@ -184,7 +182,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
 
         let public_keys = utils::recover_signers(block.body().transactions())?;
 
-        reth_stateless::validation::stateless_validation(
+        stateless::validation::stateless_validation(
             block,
             public_keys,
             witness_by_block_number,

@@ -162,10 +162,12 @@ reth-payload-builder = { git = "https://github.com/scroll-tech/reth.git", branch
 reth-primitives = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
 reth-rpc = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
 reth-rpc-server-types = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
-reth-stateless = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
 reth-testing-utils = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
 
 reth-witness-indexer = { path = ".", features = ["test-utils"] }
+
+# stateless
+stateless = { git = "https://github.com/paradigmxyz/stateless.git" }
 
 # misc
 eyre = "0.6"
@@ -178,3 +180,23 @@ serde_json = "1.0.149"
 name = "reth-witness-indexer"
 path = "src/bin/main.rs"
 required-features = ["build-binary"]
+
+[patch."https://github.com/paradigmxyz/reth"]
+reth-chainspec = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-consensus = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-db = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-db-api = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-db-common = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-errors = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-ethereum-consensus = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-ethereum-primitives = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-evm = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-evm-ethereum = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-primitives-traits = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-provider = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-revm = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-tracing = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-trie = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-trie-common = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-trie-db = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }
+reth-trie-sparse = { git = "https://github.com/scroll-tech/reth.git", branch = "feat/stateful-exex" }

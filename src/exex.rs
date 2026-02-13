@@ -22,8 +22,8 @@ use alloy_rpc_types_debug::ExecutionWitness;
 use futures_util::TryStreamExt;
 use reth_evm::execute::Executor;
 use reth_execution_types::Chain;
-use reth_exex::ExExHead;
 use reth_exex::{ExExContext, ExExEvent};
+use reth_exex::{ExExHead, ExExNotificationsConfig};
 use reth_node_api::{ConfigureEvm, FullNodeComponents, NodePrimitives, NodeTypes};
 use reth_node_core::primitives::RecoveredBlock;
 use reth_revm::{State, database::StateProviderDatabase, witness::ExecutionWitnessRecord};
@@ -120,14 +120,16 @@ impl WitnessIndexerConfig {
 pub struct WitnessIndexer<Node: FullNodeComponents> {
     ctx: ExExContext<Node>,
     db: Arc<dyn Database>,
-    start: Option<BlockNumHash>,
     pruner: Option<Pruner>,
     include_headers: bool,
 }
 
 impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     /// Returns a new [`WitnessIndexer`] configured with the provided configuration.
-    pub async fn new(ctx: ExExContext<Node>, config: WitnessIndexerConfig) -> eyre::Result<Self> {
+    pub async fn new(
+        mut ctx: ExExContext<Node>,
+        config: WitnessIndexerConfig,
+    ) -> eyre::Result<Self> {
         let db = config
             .db
             .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
@@ -138,10 +140,26 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             hash: B256::ZERO,
         });
 
+        // Configure the ctx
+        ctx.notifications.set_with_config(ExExNotificationsConfig {
+            skip_pipeline_notifications: true,
+            max_backfill_distance: config.max_backfill_distance,
+        });
+        let latest_block = db.get_latest_block().await?;
+        let start_block = start.or(latest_block);
+        if let Some(block) = start_block {
+            debug!(
+                target: "reth-witness-indexer::exex",
+                block_number = block.number,
+                block_hash = %block.hash,
+                "starting from configured block"
+            );
+            ctx.set_notifications_with_head(ExExHead { block });
+        };
+
         Ok(Self {
             ctx,
             db,
-            start,
             pruner,
             include_headers: config.include_headers,
         })
@@ -160,18 +178,6 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             target: "reth-witness-indexer::exex",
             "starting witness indexer"
         );
-
-        let latest_block = self.db.get_latest_block().await?;
-        let start_block = self.start.or(latest_block);
-        if let Some(block) = start_block {
-            debug!(
-                target: "reth-witness-indexer::exex",
-                block_number = block.number,
-                block_hash = %block.hash,
-                "starting from configured block"
-            );
-            self.ctx.set_notifications_with_head(ExExHead { block });
-        };
 
         if let Some(pruner) = self.pruner.take() {
             let db = Arc::clone(&self.db);
