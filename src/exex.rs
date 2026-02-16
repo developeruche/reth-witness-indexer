@@ -53,7 +53,6 @@ pub struct WitnessIndexerConfig {
     /// If not set, backfills the entire range from the latest indexed block to the new head.
     #[arg(
         long = "reth-witness-indexer.max-backfill-distance",
-        value_parser,
         help = "Maximum distance in blocks to backfill witnesses when a new head is detected. If not set, backfills the entire range from the latest indexed block to the new head."
     )]
     pub max_backfill_distance: Option<u64>,
@@ -241,18 +240,18 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
 
         self.db.delete_range(range).await?;
 
-        let first_reverted = chain
+        let fork_block = chain
             .headers()
             .next()
             .expect("Chain should have at least one block")
             .parent_num_hash();
 
-        self.db.update_latest_block(first_reverted).await?;
+        self.db.update_latest_block(fork_block).await?;
 
         debug!(
             target: "reth-witness-indexer::exex",
-            block_number = first_reverted.number,
-            block_hash = %first_reverted.hash,
+            block_number = fork_block.number,
+            block_hash = %fork_block.hash,
             "chain tip updated after revert"
         );
 
