@@ -43,7 +43,10 @@ pub struct WitnessIndexerConfig {
     ///
     /// If some, the latest block from database will be ignored and indexing will start from this
     /// configured start block.
-    #[arg(long = "reth-witness-indexer.start-block")]
+    #[arg(
+        long = "reth-witness-indexer.start-block",
+        help = "Block number to start indexing from, ignoring the latest block in the database"
+    )]
     start_block: Option<u64>,
     /// An optional maximum backfill distance in blocks when a new head is detected.
     ///
@@ -59,16 +62,20 @@ pub struct WitnessIndexerConfig {
     /// For more information refer [these docs][ref].
     ///
     /// [ref]: https://docs.rs/alloy-rpc-types-debug/latest/alloy_rpc_types_debug/struct.ExecutionWitness.html#structfield.headers
-    #[arg(long = "reth-witness-indexer.include-headers", default_value_t = false)]
+    #[arg(
+        long = "reth-witness-indexer.include-headers",
+        default_value_t = false,
+        help = "Include ancestor headers in the execution witness"
+    )]
     include_headers: bool,
     /// An optional pre-built database instance.
     ///
     /// If provided, this takes precedence over [`Self::db`] configuration.
     #[clap(skip)]
     db: Option<Arc<dyn Database>>,
-    /// Optional configuration for the indexer's pruner.
+    /// Configuration for the indexer's pruner.
     #[command(flatten)]
-    pruner: Option<PrunerConfig>,
+    pruner: PrunerConfig,
 }
 
 impl WitnessIndexerConfig {
@@ -88,14 +95,14 @@ impl WitnessIndexerConfig {
     /// Configure the indexer's [`Pruner`] with the [periodic
     /// policy][crate::pruner::PruningPolicy::Periodic].
     pub fn with_pruner_periodic(mut self, interval: Duration, n_recent: u64) -> Self {
-        self.pruner = Some(PrunerConfig::periodic(interval, n_recent));
+        self.pruner = PrunerConfig::periodic(interval, n_recent);
         self
     }
 
     /// Configure the indexer's [`Pruner`] with the [event-driven
     /// policy][crate::pruner::PruningPolicy::EventDriven].
     pub fn with_pruner_event_driven(mut self, rx: mpsc::Receiver<BlockNumber>) -> Self {
-        self.pruner = Some(PrunerConfig::event_driven(rx));
+        self.pruner = PrunerConfig::event_driven(rx);
         self
     }
 
@@ -132,9 +139,16 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
     ) -> eyre::Result<Self> {
         let db = config
             .db
-            .ok_or_else(|| eyre::eyre!("config.db not setup"))?;
+            .ok_or_else(|| eyre::eyre!("reth-witness-indexer: config.db not setup"))?;
 
-        let pruner = config.pruner.map(|config| config.build());
+        let pruner = config.pruner.build();
+        if pruner.is_none() {
+            debug!(
+                target: "reth-witness-indexer::exex",
+                "reth-witness-indexer configured *without* pruner, disk size will keep growing. Pass the flag `--reth-witness-indexer.pruner` to enabled pruning",
+            );
+        }
+
         let start = config.start_block.map(|num| BlockNumHash {
             number: num,
             hash: B256::ZERO,

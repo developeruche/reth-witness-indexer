@@ -23,22 +23,36 @@ pub struct PrunerConfig {
     /// Refer [`PruningPolicy::EventDriven`].
     #[clap(skip)]
     rx: Option<mpsc::Receiver<BlockNumber>>,
+    /// Enable the pruner with default or custom values.
+    #[arg(
+        long = "reth-witness-indexer.pruner",
+        default_value_t = false,
+        help = "Enable the pruner to periodically remove old witnesses"
+    )]
+    enabled: bool,
     /// The interval duration (in seconds) to periodically prune.
     ///
     /// Refer [`PruningPolicy::Periodic`].
-    #[arg(long = "reth-witness-indexer.pruner.interval", default_value_t = DEFAULT_PRUNING_INTERVAL)]
-    interval: u64,
+    #[arg(
+        long = "reth-witness-indexer.pruner.interval",
+        help = format!("Interval in seconds between periodic prune cycles [default: {}]", DEFAULT_PRUNING_INTERVAL)
+    )]
+    interval: Option<u64>,
     /// The number of recent blocks to preserve witnesses for in case of [`PruningPolicy::Periodic`].
-    #[arg(long = "reth-witness-indexer.pruner.n_recent", default_value_t = DEFAULT_PRUNING_N_RECENT)]
-    n_recent: u64,
+    #[arg(
+        long = "reth-witness-indexer.pruner.n-recent",
+        help = format!("Number of most recent blocks to keep witnesses for [default: {}]", DEFAULT_PRUNING_N_RECENT)
+    )]
+    n_recent: Option<u64>,
 }
 
 impl Default for PrunerConfig {
     fn default() -> Self {
         Self {
             rx: None,
-            interval: DEFAULT_PRUNING_INTERVAL,
-            n_recent: DEFAULT_PRUNING_N_RECENT,
+            enabled: false,
+            interval: None,
+            n_recent: None,
         }
     }
 }
@@ -48,8 +62,9 @@ impl PrunerConfig {
     pub const fn periodic(interval: Duration, n_recent: u64) -> Self {
         Self {
             rx: None,
-            interval: interval.as_secs(),
-            n_recent,
+            enabled: true,
+            interval: Some(interval.as_secs()),
+            n_recent: Some(n_recent),
         }
     }
 
@@ -57,16 +72,30 @@ impl PrunerConfig {
     pub fn event_driven(rx: mpsc::Receiver<BlockNumber>) -> Self {
         Self {
             rx: Some(rx),
+            enabled: true,
             ..Default::default()
         }
     }
 
-    /// Consumes the config and builds the [Pruner].
-    pub fn build(self) -> Pruner {
-        match self.rx {
-            Some(rx) => Pruner::event_driven(rx),
-            None => Pruner::periodic(Duration::from_secs(self.interval), self.n_recent),
+    /// Returns `true` if the pruner is enabled via CLI flag, explicit config, or if any pruner
+    /// argument was provided.
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled || self.rx.is_some() || self.interval.is_some() || self.n_recent.is_some()
+    }
+
+    /// Consumes the config and builds the [Pruner], returning `None` if not enabled.
+    pub fn build(self) -> Option<Pruner> {
+        if !self.is_enabled() {
+            return None;
         }
+
+        Some(match self.rx {
+            Some(rx) => Pruner::event_driven(rx),
+            None => Pruner::periodic(
+                Duration::from_secs(self.interval.unwrap_or(DEFAULT_PRUNING_INTERVAL)),
+                self.n_recent.unwrap_or(DEFAULT_PRUNING_N_RECENT),
+            ),
+        })
     }
 }
 
@@ -89,10 +118,32 @@ pub enum PruningPolicy {
     },
 }
 
+impl std::fmt::Display for PruningPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EventDriven { .. } => write!(f, "event driven"),
+            Self::Periodic { interval, n_recent } => {
+                write!(
+                    f,
+                    "periodic (interval: {}s, n_recent: {})",
+                    interval.as_secs(),
+                    n_recent
+                )
+            }
+        }
+    }
+}
+
 /// Background task that removes old witnesses according to a [`PruningPolicy`].
 #[derive(Debug)]
 pub struct Pruner {
     policy: PruningPolicy,
+}
+
+impl std::fmt::Display for Pruner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pruner with policy: {}", self.policy)
+    }
 }
 
 impl Pruner {
