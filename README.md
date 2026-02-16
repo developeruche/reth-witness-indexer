@@ -33,8 +33,8 @@ This project captures execution witnesses as blocks are committed to the chain a
 # Build library
 cargo build
 
-# Build binary (requires build-binary feature)
-cargo build --features build-binary
+# Build binary
+cargo build --release --bin reth-witness-indexer --features=build-binary
 ```
 
 ## Test
@@ -54,9 +54,10 @@ The binary can be run with standard reth CLI arguments plus indexer-specific opt
 ```bash
 reth-witness-indexer node \ # other `reth node` CLI options
   --reth-witness-indexer.start-block <BLOCK_NUMBER> \
+  --reth-witness-indexer.max-backfill-distance <N_BLOCKS> \
   --reth-witness-indexer.include-headers \
   --reth-witness-indexer.pruner.interval <SECONDS> \
-  --reth-witness-indexer.pruner.n_recent <BLOCKS>
+  --reth-witness-indexer.pruner.n-recent <N_BLOCKS>
 ```
 
 ## Dependencies
