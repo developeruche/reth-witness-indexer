@@ -16,7 +16,7 @@ const DEFAULT_PRUNING_INTERVAL: u64 = 3600;
 const DEFAULT_PRUNING_N_RECENT: u64 = 256;
 
 /// Configuration for the [`Pruner`].
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Default, clap::Args)]
 pub struct PrunerConfig {
     /// An optional receiver for the block number.
     ///
@@ -44,17 +44,6 @@ pub struct PrunerConfig {
         help = format!("Number of most recent blocks to keep witnesses for [default: {}]", DEFAULT_PRUNING_N_RECENT)
     )]
     n_recent: Option<u64>,
-}
-
-impl Default for PrunerConfig {
-    fn default() -> Self {
-        Self {
-            rx: None,
-            enabled: false,
-            interval: None,
-            n_recent: None,
-        }
-    }
 }
 
 impl PrunerConfig {
