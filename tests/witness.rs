@@ -14,12 +14,13 @@ use reth_chainspec::{ChainSpecBuilder, EthChainSpec, MAINNET};
 use reth_e2e_test_utils::{node::NodeTestContext, wallet::Wallet};
 use reth_node_api::NodePrimitives;
 use reth_node_builder::{Block, NodeBuilder, NodeHandle};
+use reth_node_core::args::DatadirArgs;
 use reth_node_core::{args::RpcServerArgs, node_config::NodeConfig};
 use reth_node_ethereum::{EthereumAddOns, EthereumNode};
 use reth_primitives::EthPrimitives;
 use reth_provider::providers::BlockchainProvider;
 use reth_rpc_server_types::RpcModuleSelection;
-use reth_tasks::TaskManager;
+use reth_tasks::TaskExecutor;
 use reth_witness_indexer::{
     db::RethDb,
     exex::{WitnessIndexer, WitnessIndexerConfig},
@@ -31,7 +32,7 @@ mod utils {
     use alloy_rpc_types_engine::PayloadAttributes;
     use reth_ethereum_primitives::TransactionSigned;
     use reth_payload_builder::EthPayloadBuilderAttributes;
-    use reth_stateless::UncompressedPublicKey;
+    use stateless::UncompressedPublicKey;
 
     /// Helper function to create payload attributes from a timestamp.
     pub(crate) fn eth_payload_attributes(timestamp: u64) -> EthPayloadBuilderAttributes {
@@ -81,12 +82,16 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
             .build(),
     );
 
-    let tasks = TaskManager::current();
-    let exec = tasks.executor();
-
+    let exec = TaskExecutor::default();
+    let temp_dir = tempfile::tempdir()?;
+    let data_dir_args = DatadirArgs {
+        datadir: temp_dir.path().to_path_buf().into(),
+        ..Default::default()
+    };
     let node_config = NodeConfig::test()
         .with_chain(chain_spec.clone())
         .with_unused_ports()
+        .with_datadir_args(data_dir_args)
         .with_rpc(
             RpcServerArgs::default()
                 .with_unused_ports()
@@ -114,9 +119,8 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
         .install_exex("my-exex", |ctx| async move {
             let config = WitnessIndexerConfig::default()
                 .with_headers(true)
-                .with_start_block(0)
                 .with_db(db_for_exex);
-            let witness_indexer = WitnessIndexer::new_with_config(ctx, config).await?;
+            let witness_indexer = WitnessIndexer::new(ctx, config).await?;
             Ok(witness_indexer.run())
         })
         .extend_rpc_modules(move |ctx| {
@@ -178,7 +182,7 @@ async fn test_extract_witness<N: NodePrimitives>() -> eyre::Result<()> {
 
         let public_keys = utils::recover_signers(block.body().transactions())?;
 
-        reth_stateless::validation::stateless_validation(
+        stateless::validation::stateless_validation(
             block,
             public_keys,
             witness_by_block_number,
