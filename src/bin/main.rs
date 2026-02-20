@@ -24,7 +24,7 @@ fn main() {
                 .datadir()
                 .data_dir()
                 .join("witness-indexer");
-            let db_args = builder.config().db.database_args();
+            let db_args = reth_db::mdbx::DatabaseArguments::default();
             let db_for_exex = Arc::new(WitnessIndexerDb::new_with_opts(db_path, db_args)?);
             let db_for_rpc = Arc::clone(&db_for_exex);
 
