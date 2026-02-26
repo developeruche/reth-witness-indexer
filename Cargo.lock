@@ -8679,6 +8679,7 @@ dependencies = [
  "alloy-signer",
  "alloy-signer-local",
  "async-trait",
+ "bytes",
  "clap",
  "eyre",
  "futures-util",
@@ -8718,6 +8719,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "witnet",
 ]
 
 [[package]]
@@ -11480,6 +11482,18 @@ dependencies = [
  "serde_json",
  "unicode-xid",
  "wasmparser",
+]
+
+[[package]]
+name = "witnet"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8637c0a7467591989815729484fadd5b6983950ee98f0d68101f899077ccc36c"
+dependencies = [
+ "bytes",
+ "futures",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

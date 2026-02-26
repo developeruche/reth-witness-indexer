@@ -67,6 +67,12 @@ pub struct WitnessIndexerConfig {
         help = "Include ancestor headers in the execution witness"
     )]
     include_headers: bool,
+    /// Address to bind the TCP server to for serving execution witnesses.
+    #[arg(
+        long = "reth-witness-indexer.tcp-addr",
+        help = "Address to bind the TCP server to for serving execution witnesses"
+    )]
+    pub tcp_addr: Option<String>,
     /// An optional pre-built database instance.
     ///
     /// If provided, this takes precedence over [`Self::db`] configuration.
