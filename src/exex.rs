@@ -225,27 +225,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                     "witness-indexer-tcp-server",
                     |shutdown| async move {
                         let tcp_server = Arc::new(crate::tcp::WitnessServiceTcp::new(provider, db));
-                        info!(
-                            target: "reth-witness-indexer::exex",
-                            "TCP server listening on {}", addr
-                        );
-
-                        tokio::select! {
-                            res = tcp_server.run_server(&addr) => {
-                                if let Err(e) = res {
-                                    reth_tracing::tracing::error!(
-                                        target: "reth-witness-indexer::exex",
-                                        "TCP server failed: {}", e
-                                    );
-                                }
-                            }
-                            _ = shutdown => {
-                                info!(
-                                    target: "reth-witness-indexer::exex",
-                                    "TCP server shutting down"
-                                );
-                            }
-                        }
+                        tcp_server.run_until_shutdown(&addr, shutdown).await;
                     },
                 );
         }

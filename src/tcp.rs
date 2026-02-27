@@ -40,6 +40,35 @@ where
 
         Ok(())
     }
+
+    /// Runs the TCP server until the provided shutdown signal is received.
+    pub async fn run_until_shutdown(
+        self: Arc<Self>,
+        bind_addr: &str,
+        shutdown: reth_tasks::shutdown::Shutdown,
+    ) {
+        info!(
+            target: "reth-witness-indexer::exex",
+            "TCP server listening on {}", bind_addr
+        );
+
+        tokio::select! {
+            res = self.run_server(bind_addr) => {
+                if let Err(e) = res {
+                    error!(
+                        target: "reth-witness-indexer::exex",
+                        "TCP server failed: {}", e
+                    );
+                }
+            }
+            _ = shutdown => {
+                info!(
+                    target: "reth-witness-indexer::exex",
+                    "TCP server shutting down"
+                );
+            }
+        }
+    }
 }
 
 async fn extract_body_bytes(body: Body) -> Vec<u8> {
