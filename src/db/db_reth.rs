@@ -9,13 +9,14 @@ use alloy_eips::BlockNumHash;
 use alloy_primitives::BlockNumber;
 use alloy_rpc_types_debug::ExecutionWitness;
 use reth_db::{
-    DatabaseEnv, mdbx::{DatabaseArguments, init_db_for},
+    DatabaseEnv,
+    mdbx::{DatabaseArguments, init_db_for},
 };
 use reth_db_api::{
     cursor::{DbCursorRO, DbCursorRW},
     database::Database as RethDatabase,
+    tables::{RawKey, RawTable},
     transaction::{DbTx, DbTxMut},
-    tables::{RawTable, RawKey},
 };
 
 use super::{

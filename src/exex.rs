@@ -217,7 +217,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
         if let Some(addr) = self.tcp_addr.take() {
             let db = Arc::clone(&self.db);
             let provider = self.ctx.components.provider().clone();
-            
+
             self.ctx
                 .components
                 .task_executor()
@@ -229,7 +229,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                             target: "reth-witness-indexer::exex",
                             "TCP server listening on {}", addr
                         );
-                        
+
                         tokio::select! {
                             res = tcp_server.run_server(&addr) => {
                                 if let Err(e) = res {

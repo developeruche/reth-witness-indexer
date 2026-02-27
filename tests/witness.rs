@@ -92,11 +92,11 @@ macro_rules! setup_and_generate_blocks {
             .with_unused_ports()
             .with_datadir_args(data_dir_args)
             .with_rpc(
-                 RpcServerArgs::default()
-                     .with_unused_ports()
-                     .with_http()
-                     .with_http_api(RpcModuleSelection::All),
-             );
+                RpcServerArgs::default()
+                    .with_unused_ports()
+                    .with_http()
+                    .with_http_api(RpcModuleSelection::All),
+            );
 
         let db_path = node_config.datadir().data_dir().join("witness-indexer");
         let db_args = node_config.db.database_args();
@@ -162,7 +162,7 @@ macro_rules! setup_and_generate_blocks {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
         (blocks, chain_spec, node, provider, tcp_addr)
-    }}
+    }};
 }
 
 /// Test: Extracted witness when re-executed against parent state computes the expected state root.
@@ -214,11 +214,12 @@ async fn test_extract_witness_eth() -> eyre::Result<()> {
 
 #[allow(clippy::extra_unused_type_parameters)]
 async fn test_extract_witness_tcp<N: NodePrimitives>() -> eyre::Result<()> {
-    use witnet::{Client, Request, Body};
     use futures_util::StreamExt;
+    use witnet::{Body, Client, Request};
 
     let tcp_port = 8006;
-    let (blocks, chain_spec, node, _provider, tcp_addr) = setup_and_generate_blocks!(Some(tcp_port));
+    let (blocks, chain_spec, node, _provider, tcp_addr) =
+        setup_and_generate_blocks!(Some(tcp_port));
     let tcp_addr = tcp_addr.unwrap();
 
     for block in blocks {
@@ -230,7 +231,7 @@ async fn test_extract_witness_tcp<N: NodePrimitives>() -> eyre::Result<()> {
         let body_bytes_struct = bytes::Bytes::from(payload);
         let req = Request::builder(0x01, Body::Bytes(body_bytes_struct));
         let resp = client.send(req).await?;
-        
+
         let body_bytes = match resp.body {
             Body::Bytes(b) => b.to_vec(),
             Body::Stream(_, mut s) => {
@@ -251,7 +252,7 @@ async fn test_extract_witness_tcp<N: NodePrimitives>() -> eyre::Result<()> {
         let hash_body_bytes = bytes::Bytes::from(hash_payload.to_vec());
         let req_hash = Request::builder(0x02, Body::Bytes(hash_body_bytes));
         let resp_hash = client_hash.send(req_hash).await?;
-        
+
         let body_bytes_hash = match resp_hash.body {
             Body::Bytes(b) => b.to_vec(),
             Body::Stream(_, mut s) => {
@@ -288,4 +289,3 @@ async fn test_extract_witness_tcp_eth() -> eyre::Result<()> {
 
     test_extract_witness_tcp::<EthPrimitives>().await
 }
-

@@ -37,7 +37,7 @@ fn main() {
                 .extend_rpc_modules(move |ctx| {
                     let rpc = WitnessServiceRpc::new(ctx.provider().clone(), db_for_rpc);
                     ctx.modules.merge_configured(rpc.into_rpc())?;
-                    
+
                     Ok(())
                 })
                 .launch_with_debug_capabilities()

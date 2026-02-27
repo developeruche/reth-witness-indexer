@@ -1,3 +1,4 @@
+//! Contains the database abstraction layer and implementation for storing execution witnesses.
 use std::ops::RangeInclusive;
 
 use alloy_eips::BlockNumHash;
