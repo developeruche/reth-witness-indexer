@@ -75,6 +75,17 @@ impl Database for MockDb {
         Ok(self.witnesses.read().unwrap().get(&number).cloned())
     }
 
+    async fn get_raw_by_number(
+        &self,
+        number: BlockNumber,
+    ) -> Result<Option<Vec<u8>>, DatabaseError> {
+        let witness = self.witnesses.read().unwrap().get(&number).cloned();
+        match witness {
+            Some(w) => Ok(Some(postcard::to_allocvec(&w)?)),
+            None => Ok(None),
+        }
+    }
+
     async fn delete(&self, number: BlockNumber) -> Result<(), DatabaseError> {
         self.witnesses.write().unwrap().remove(&number);
         Ok(())
