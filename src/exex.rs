@@ -134,6 +134,7 @@ pub struct WitnessIndexer<Node: FullNodeComponents> {
     db: Arc<dyn Database>,
     pruner: Option<Pruner>,
     include_headers: bool,
+    tcp_addr: Option<String>,
 }
 
 impl<Node: FullNodeComponents> WitnessIndexer<Node> {
@@ -181,6 +182,7 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
             db,
             pruner,
             include_headers: config.include_headers,
+            tcp_addr: config.tcp_addr,
         })
     }
 }
@@ -208,6 +210,42 @@ impl<Node: FullNodeComponents> WitnessIndexer<Node> {
                     "witness-indexer-pruner",
                     |shutdown| async move {
                         pruner.run_until_shutdown(db, shutdown).await;
+                    },
+                );
+        }
+
+        if let Some(addr) = self.tcp_addr.take() {
+            let db = Arc::clone(&self.db);
+            let provider = self.ctx.components.provider().clone();
+            
+            self.ctx
+                .components
+                .task_executor()
+                .spawn_critical_with_shutdown_signal(
+                    "witness-indexer-tcp-server",
+                    |shutdown| async move {
+                        let tcp_server = Arc::new(crate::tcp::WitnessServiceTcp::new(provider, db));
+                        info!(
+                            target: "reth-witness-indexer::exex",
+                            "TCP server listening on {}", addr
+                        );
+                        
+                        tokio::select! {
+                            res = tcp_server.run_server(&addr) => {
+                                if let Err(e) = res {
+                                    reth_tracing::tracing::error!(
+                                        target: "reth-witness-indexer::exex",
+                                        "TCP server failed: {}", e
+                                    );
+                                }
+                            }
+                            _ = shutdown => {
+                                info!(
+                                    target: "reth-witness-indexer::exex",
+                                    "TCP server shutting down"
+                                );
+                            }
+                        }
                     },
                 );
         }
